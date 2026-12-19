@@ -1,11 +1,13 @@
 /* VDV service worker - offline cache for the app shell */
-const CACHE = 'vdv-shell-v2';
+const CACHE = 'vdv-shell-v3';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
   './manifest.webmanifest',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
   './icons/icon-192.svg',
   './icons/icon-512.svg',
   './vendor/tesseract/tesseract.min.js',
