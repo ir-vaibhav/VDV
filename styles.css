@@ -25,7 +25,13 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 }
 * { box-sizing: border-box; }
-html, body { height: 100%; }
+html, body {
+  height: 100dvh;
+  min-height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #000000;
+}
 html {
   background-color: #000000;
   color-scheme: dark;
@@ -44,10 +50,11 @@ svg { display: block; }
 
 /* App layout */
 .app {
-  height: 100%;
+  height: 100dvh;
   display: flex;
   background: var(--bg);
   min-width: 0;
+  overflow: hidden;
 }
 
 /* Sidebar */
@@ -139,9 +146,7 @@ svg { display: block; }
   justify-content: space-between;
   gap: 12px;
   padding: calc(10px + var(--safe-top)) 16px 10px 16px;
-  background: color-mix(in srgb, var(--bg) 86%, transparent);
-  backdrop-filter: saturate(180%) blur(20px);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  background: #000000;
   border-bottom: 1px solid var(--border-soft);
   position: sticky;
   top: 0;
@@ -513,9 +518,7 @@ svg { display: block; }
   position: fixed;
   z-index: 1000;
   min-width: 190px;
-  background: color-mix(in srgb, var(--bg-elev) 94%, transparent);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  background: var(--bg-elev);
   border: 1px solid var(--border-soft);
   border-radius: 14px;
   box-shadow: 0 8px 30px rgba(0,0,0,0.16);
@@ -637,9 +640,7 @@ svg { display: block; }
   position: absolute; top: 0; left: 0; right: 0; z-index: 30;
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: calc(10px + var(--safe-top)) 16px 10px 10px;
-  background: rgba(20,20,22,0.78);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  background: #000000;
   border-bottom: 1px solid rgba(255,255,255,0.08);
   min-height: 58px;
   transition: opacity 180ms ease, transform 180ms ease;
@@ -655,9 +656,7 @@ svg { display: block; }
   display: none; align-items: center; gap: 8px; justify-content: space-between;
   padding: 8px 14px;
   border-bottom: 1px solid rgba(255,255,255,0.08);
-  background: rgba(20,20,22,0.92);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: #000000;
   min-height: 44px;
 }
 .viewer-text-toolbar.visible { display: flex; }
@@ -720,7 +719,8 @@ svg { display: block; }
 /* PDF reader */
 .pdf-reader {
   position: relative;
-  min-height: 100%;
+  height: 100%;
+  min-height: 0;
   background: #000;
   padding: calc(10px + var(--safe-top)) 0 calc(24px + var(--safe-bottom));
   overflow: auto;
@@ -733,17 +733,39 @@ svg { display: block; }
 .pdf-spread { display: flex; align-items: flex-start; justify-content: center; gap: 10px; width: 100%; }
 .pdf-reader.fit-height .pdf-spread { align-items: center; height: 100%; }
 .pdf-page-shell { position: relative; background: #000; display:flex; justify-content:center; align-items:flex-start; max-width: 100%; }
-.pdf-page-canvas { display: block; background: #fff; box-shadow: 0 2px 18px rgba(0,0,0,0.5); max-width: 100%; height: auto; }
+.pdf-page-canvas {
+  display: block;
+  background: #121212;
+  opacity: 0;
+  box-shadow: 0 2px 18px rgba(0,0,0,0.5);
+  max-width: 100%;
+  height: auto;
+}
+.pdf-page-canvas.ready { opacity: 1; }
 .pdf-page-placeholder {
   width: min(900px, calc(100vw - 20px));
   aspect-ratio: 0.772;
-  background: #111;
+  background: #121212;
   border: 1px solid rgba(255,255,255,0.06);
+  flex: 0 0 auto;
 }
+.pdf-page-error {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  width: min(900px, calc(100vw - 20px));
+  padding: 28px 16px; text-align: center;
+  background: #121212; border: 1px solid rgba(255,69,58,0.35); border-radius: 12px;
+  color: #a1a1a6; font-size: 13px; word-break: break-word;
+}
+.pdf-page-error strong { color: #ff453a; font-size: 14px; }
 .pdf-reader-loading, .pdf-reader-error {
-  padding: 120px 20px 40px; text-align: center; color: #a1a1a6; font-size: 14px;
+  margin: 60px auto 20px; max-width: 520px;
+  padding: 24px 20px; text-align: center; color: #a1a1a6; font-size: 14px;
+  background: #121212; border-radius: 12px;
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
 }
 .pdf-reader-error { color: #ff453a; }
+.pdf-reader-error strong { color: #ff453a; font-size: 16px; }
+.pdf-reader-error div { color: #a1a1a6; word-break: break-word; }
 
 /* Floating page bubble */
 .pdf-page-bubble-wrap {
@@ -754,26 +776,22 @@ svg { display: block; }
   min-width: 76px;
   padding: 10px 14px;
   border-radius: 999px;
-  background: rgba(44,44,46,0.88);
+  background: #2c2c2e;
   color: #f5f5f7;
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.1px;
   border: 1px solid rgba(255,255,255,0.12);
   box-shadow: 0 8px 24px rgba(0,0,0,0.35);
-  backdrop-filter: blur(16px) saturate(140%);
-  -webkit-backdrop-filter: blur(16px) saturate(140%);
 }
-.pdf-page-bubble:hover { background: rgba(58,58,60,0.94); }
+.pdf-page-bubble:hover { background: #3a3a3c; }
 .pdf-mode-popover {
   min-width: 210px;
   padding: 6px;
   border-radius: 14px;
-  background: rgba(36,36,38,0.96);
+  background: #242426;
   border: 1px solid rgba(255,255,255,0.12);
   box-shadow: 0 14px 36px rgba(0,0,0,0.45);
-  backdrop-filter: blur(20px) saturate(140%);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
 }
 .pdf-mode-option {
   display: flex; align-items: center; gap: 10px;

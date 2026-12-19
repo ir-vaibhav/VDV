@@ -1,5 +1,5 @@
 /* VDV service worker - offline cache for the app shell */
-const CACHE = 'vdv-shell-v4';
+const CACHE = 'vdv-shell-v5';
 const ASSETS = [
   './',
   './index.html',
