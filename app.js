@@ -18,7 +18,7 @@
   const LEGACY_HIDDEN_VERIFIER_TEXT = 'doc-vault-hidden-folder-v1'; // accepted so existing hidden passwords still unlock
   const HIDDEN_KDF_ITERATIONS = 250000;
   const TRASH_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
-  const LAYOUT_BREAKPOINT = 900; // px: <= 900 => iPhone-like, > 900 => iPad-like
+  const LAYOUT_BREAKPOINT = 768; // px: < 768 => phone, >= 768 => tablet/desktop
 
   const TEXT_EXTS = new Set(['txt','md','markdown','csv','json','xml','html','htm','css','js','ts','tsx','jsx','py','java','c','cpp','h','hpp','log','yml','yaml','ini','conf','rtf']);
   const IMAGE_EXTS = new Set(['png','jpg','jpeg','gif','webp','bmp','svg','avif','heic']);
@@ -26,7 +26,7 @@
 
   // -------------------- State --------------------
   const state = {
-    layout: 'compact', // compact (iPhone) | regular (iPad)
+    layout: 'compact', // compact (phone) | regular (tablet/desktop)
     location: 'vault', // vault | files | folders | recents | favorites | hidden | trash | device
     currentFolderId: ROOT_FOLDER_ID,
     viewMode: localStorage.getItem('dv_viewMode') || 'list', // list | grid
@@ -51,7 +51,7 @@
     },
     currentItems: [],
     viewer: { itemId: null, mode: 'view', dirty: false, originalText: '', objectUrl: null, saveTimer: null, findOpen: false, mdView: 'preview' },
-    sidebarOverlayOpen: false,
+    sidebarOpen: false,
     mobileTab: 'device',
   };
 
@@ -1443,32 +1443,52 @@
   }
   // -------------------- Navigation / layout --------------------
   function detectLayout() {
-    // "Nearest iPhone or iPad" by width
-    return window.innerWidth <= LAYOUT_BREAKPOINT ? 'compact' : 'regular';
+    // Phone (< 768px) vs tablet/desktop (>= 768px)
+    return window.innerWidth < LAYOUT_BREAKPOINT ? 'compact' : 'regular';
+  }
+
+  function defaultSidebarOpenForLayout(layout) {
+    // Phones start with the drawer closed; tablets/desktops start with it open (but collapsible).
+    return layout === 'regular';
   }
 
   function applyLayout() {
     state.layout = detectLayout();
     appEl.dataset.layout = state.layout;
-    // Close sidebar overlay when switching to regular
-    if (state.layout === 'regular') setSidebarOverlay(false);
-    syncTopbarForLayout();
+    state.sidebarOpen = defaultSidebarOpenForLayout(state.layout);
+    setSidebarOpen(state.sidebarOpen);
     render();
   }
 
+  function isCompactLayout() {
+    return state.layout === 'compact';
+  }
+
+  function openSidebar() { setSidebarOpen(true); }
+  function closeSidebar() { setSidebarOpen(false); }
+  function toggleSidebar() { setSidebarOpen(!state.sidebarOpen); }
+
+  function setSidebarOpen(open) {
+    state.sidebarOpen = !!open;
+    appEl.classList.toggle('sidebar-open', state.sidebarOpen);
+    appEl.classList.toggle('sidebar-collapsed', state.layout === 'regular' && !state.sidebarOpen);
+    appEl.classList.toggle('mobile-search-active', isCompactLayout() && state.mobileTab === 'search');
+    const showBackdrop = isCompactLayout() && state.sidebarOpen;
+    sidebarBackdrop.classList.toggle('show', showBackdrop);
+    sidebarBackdrop.setAttribute('aria-hidden', String(!showBackdrop));
+    sidebarToggleBtn.setAttribute('aria-expanded', String(state.sidebarOpen));
+    syncTopbarForLayout();
+  }
+
   function syncTopbarForLayout() {
-    const compact = state.layout === 'compact';
-    sidebarToggleBtn.style.display = compact ? 'inline-flex' : 'none';
+    const compact = isCompactLayout();
+    // Hamburger is the reopen affordance whenever the sidebar is closed (phone or desktop).
+    sidebarToggleBtn.style.display = state.sidebarOpen ? 'none' : 'inline-flex';
     // Back button shown in compact when inside a folder (vault or hidden)
     const inFolder = state.location === 'vault' || state.location === 'hidden';
     const showBack = compact && inFolder && activeFolderId() !== activeRootId();
     backBtn.style.display = showBack ? 'inline-flex' : 'none';
-  }
-
-  function setSidebarOverlay(open) {
-    state.sidebarOverlayOpen = open;
-    appEl.classList.toggle('sidebar-open', open);
-    sidebarBackdrop.classList.toggle('show', open);
+    appEl.classList.toggle('mobile-search-active', compact && state.mobileTab === 'search');
   }
 
   function activeFolderId() {
@@ -4096,11 +4116,9 @@
       else syncTopbarForLayout();
     }, 100));
 
-    sidebarToggleBtn.addEventListener('click', () => {
-      if (state.layout === 'compact') setSidebarOverlay(!state.sidebarOverlayOpen);
-    });
-    sidebarCloseBtn.addEventListener('click', () => setSidebarOverlay(false));
-    sidebarBackdrop.addEventListener('click', () => setSidebarOverlay(false));
+    sidebarToggleBtn.addEventListener('click', toggleSidebar);
+    sidebarCloseBtn.addEventListener('click', closeSidebar);
+    sidebarBackdrop.addEventListener('click', closeSidebar);
 
     backBtn.addEventListener('click', navigateUp);
 
@@ -4110,7 +4128,7 @@
       if (!btn) return;
       const loc = btn.dataset.location;
       goLocation(loc);
-      setSidebarOverlay(false);
+      if (isCompactLayout()) closeSidebar();
     });
 
     // Mobile nav
@@ -4131,6 +4149,7 @@
       } else if (tab === 'search') {
         goLocation('vault');
         state.mobileTab = 'search';
+        syncTopbarForLayout();
         focusSearch();
       }
       syncNavActive();
@@ -4156,6 +4175,7 @@
     if (sidebarNewFolderBtn) sidebarNewFolderBtn.addEventListener('click', () => {
       if (!canCreateFolderHere()) { toast('Open a folder location to create a folder'); return; }
       promptNewFolder();
+      if (isCompactLayout()) closeSidebar();
     });
 
     // View/sort/select
@@ -4313,6 +4333,7 @@
         if (contextMenu.style.display === 'block') { closeContextMenu(); return; }
         if (modalOverlay.style.display === 'flex') { hideModal(); return; }
         if (viewerOverlay.style.display === 'flex') { closeViewer(); return; }
+        if (state.sidebarOpen) { closeSidebar(); return; }
         if (state.selecting) { setSelecting(false); return; }
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
