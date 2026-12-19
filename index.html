@@ -66,17 +66,20 @@
           </span>
           <span class="nav-label">Trash</span>
         </button>
+        <button class="nav-item" data-location="settings">
+          <span class="nav-icon">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="M19 12a7 7 0 0 0-.1-1l2.1-1.6-1.5-2.6-2.4 1a7.2 7.2 0 0 0-1.7-1l-.3-2.6h-3l-.3 2.6c-.6.2-1.2.6-1.7 1l-2.4-1-1.5 2.6L5.1 11a7 7 0 0 0 0 2l-2.1 1.6 1.5 2.6 2.4-1c.5.4 1.1.8 1.7 1l.3 2.6h3l.3-2.6c.6-.2 1.2-.6 1.7-1l2.4 1 1.5-2.6L18.9 13c.1-.3.1-.7.1-1Z"/></svg>
+          </span>
+          <span class="nav-label">Settings</span>
+        </button>
       </div>
       <div class="sidebar-section sidebar-section-bottom">
-        <div class="storage-card">
-          <div class="storage-card-title">VDV Storage</div>
-          <div class="storage-card-sub" id="storageSummary">Calculating...</div>
-          <div class="storage-bar"><div class="storage-bar-fill" id="storageBarFill" style="width:0%"></div></div>
-          <div class="storage-actions">
-            <button class="storage-link-btn" id="backupBtn" type="button">Backup</button>
-            <button class="storage-link-btn" id="restoreBtn" type="button">Restore</button>
-          </div>
-        </div>
+        <button class="sidebar-action-btn" id="sidebarNewFolderBtn" type="button">
+          <span class="nav-icon">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2h7.5A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5v-9Z"/><path d="M12 11v4M10 13h4"/></svg>
+          </span>
+          <span class="nav-label">New Folder</span>
+        </button>
       </div>
     </aside>
 
@@ -138,15 +141,17 @@
           </div>
         </div>
 
-        <div class="section-header">
-          <div class="section-header-left">
-            <div class="section-title" id="sectionTitle">Files</div>
-            <div class="section-meta" id="sectionMeta"></div>
+        <section class="settings-pane" id="settingsPane" hidden>
+          <div class="settings-card">
+            <div class="settings-card-title">VDV Settings</div>
+            <p class="settings-card-sub">Everything stays on this device. No account, no cloud sync.</p>
+            <div class="settings-actions">
+              <button class="pill-btn primary" id="backupBtn" type="button">Backup Vault</button>
+              <button class="pill-btn" id="restoreBtn" type="button">Restore Backup</button>
+            </div>
+            <p class="settings-note">Restore replaces the current vault on this device, including hidden items. Make a backup first if needed.</p>
           </div>
-          <div class="section-header-right">
-            <button class="pill-btn" id="newFolderInlineBtn" style="display:none;">New Folder</button>
-          </div>
-        </div>
+        </section>
 
         <section class="hidden-pane" id="hiddenLockedPane" hidden>
           <div class="hidden-lock-card">
@@ -233,8 +238,8 @@
 
   <!-- Viewer / Editor -->
   <div class="viewer-overlay" id="viewerOverlay" style="display:none;">
-    <div class="viewer">
-      <header class="viewer-topbar">
+    <div class="viewer" id="viewerRoot">
+      <header class="viewer-topbar" id="viewerTopbar">
         <div class="viewer-left">
           <button class="icon-btn" id="viewerBackBtn" aria-label="Close viewer">
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m15 18-6-6 6-6"/></svg>
@@ -252,7 +257,7 @@
           <button class="pill-btn primary" id="viewerSaveBtn" style="display:none;">Save</button>
         </div>
       </header>
-      <div class="viewer-toolbar" id="viewerToolbar">
+      <div class="viewer-text-toolbar" id="viewerTextToolbar" style="display:none;">
         <div class="viewer-toolbar-left" id="viewerToolbarLeft"></div>
         <div class="viewer-toolbar-right" id="viewerToolbarRight">
           <span class="viewer-status" id="viewerStatus"></span>
@@ -327,6 +332,17 @@
         <div class="find-meta" id="findMeta"></div>
       </div>
       <div class="viewer-body" id="viewerBody"></div>
+
+      <div class="pdf-page-bubble-wrap" id="pdfPageBubbleWrap" style="display:none;">
+        <div class="pdf-mode-popover" id="pdfModePopover" style="display:none;">
+          <button class="pdf-mode-option" data-pdf-mode="continuous" type="button" role="menuitemradio" aria-checked="false"><span class="pdf-mode-check"></span><span class="pdf-mode-label">Continuous Scroll</span></button>
+          <button class="pdf-mode-option" data-pdf-mode="page" type="button" role="menuitemradio" aria-checked="false"><span class="pdf-mode-check"></span><span class="pdf-mode-label">Page-by-Page</span></button>
+          <button class="pdf-mode-option" data-pdf-mode="spread" type="button" role="menuitemradio" aria-checked="false"><span class="pdf-mode-check"></span><span class="pdf-mode-label">2 Pages at Once</span></button>
+        </div>
+        <button class="pdf-page-bubble" id="pdfPageBubble" type="button" aria-label="Page and view mode" aria-expanded="false">
+          <span id="pdfPageBubbleText">1 of 1</span>
+        </button>
+      </div>
     </div>
   </div>
 

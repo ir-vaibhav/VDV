@@ -114,7 +114,6 @@
   const bulkExportBtn = $('bulkExportBtn');
   const bulkDeleteBtn = $('bulkDeleteBtn');
   const cancelSelectBtn = $('cancelSelectBtn');
-  const breadcrumbsEl = $('breadcrumbs');
   const contentArea = $('contentArea');
   const dropOverlay = $('dropOverlay');
   const itemsContainer = $('itemsContainer');
@@ -125,11 +124,8 @@
   const emptyNewFolderBtn = $('emptyNewFolderBtn');
   const deviceScanBtn = $('deviceScanBtn');
   const devicePickFilesBtn = $('devicePickFilesBtn');
-  const sectionTitle = $('sectionTitle');
-  const sectionMeta = $('sectionMeta');
-  const newFolderInlineBtn = $('newFolderInlineBtn');
-  const storageSummary = $('storageSummary');
-  const storageBarFill = $('storageBarFill');
+  const settingsPane = $('settingsPane');
+  const sidebarNewFolderBtn = $('sidebarNewFolderBtn');
   const mobileNav = $('mobileNav');
   const contextMenu = $('contextMenu');
   const modalOverlay = $('modalOverlay');
@@ -138,6 +134,8 @@
   const modalActions = $('modalActions');
   const modalCloseBtn = $('modalCloseBtn');
   const viewerOverlay = $('viewerOverlay');
+  const viewerRoot = $('viewerRoot');
+  const viewerTopbar = $('viewerTopbar');
   const viewerBackBtn = $('viewerBackBtn');
   const viewerTitle = $('viewerTitle');
   const viewerSub = $('viewerSub');
@@ -145,6 +143,7 @@
   const viewerEditToggleBtn = $('viewerEditToggleBtn');
   const viewerSaveBtn = $('viewerSaveBtn');
   const viewerOcrBtn = $('viewerOcrBtn');
+  const viewerTextToolbar = $('viewerTextToolbar');
   const ocrPanel = $('ocrPanel');
   const ocrCloseBtn = $('ocrCloseBtn');
   const ocrLangSelect = $('ocrLangSelect');
@@ -1056,7 +1055,6 @@
     const fresh = await dbGetAllItems();
     rebuildIndex(fresh);
     await ensureRootExists();
-    await refreshStorageSummary();
     render();
     return { items: items.length, files: files.length, hiddenItems: hiddenItems.length, hiddenFiles: hiddenFiles.length };
   }
@@ -1266,8 +1264,6 @@
         failed++;
       }
     }
-
-    await refreshStorageSummary();
     return { added, failed };
   }
 
@@ -1375,7 +1371,6 @@
     await dbDeleteBlobs(blobIds);
     await dbDeleteItems(delItems.map(i => i.id));
     for (const it of delItems) state.itemsById.delete(it.id);
-    await refreshStorageSummary();
     return delItems.length;
   }
 
@@ -1387,7 +1382,6 @@
     await dbDeleteBlobs(blobIds);
     await dbDeleteItems(trashed.map(i => i.id));
     for (const it of trashed) state.itemsById.delete(it.id);
-    await refreshStorageSummary();
     return trashed.length;
   }
 
@@ -1424,7 +1418,6 @@
     };
     await dbPutItem(copy);
     state.itemsById.set(copy.id, copy);
-    await refreshStorageSummary();
     return copy;
   }
 
@@ -1446,7 +1439,6 @@
     if (newName) item.name = uniqueName(item.parentId, newName, 'file', item.id);
     item.updatedAt = now();
     await dbPutItem(item);
-    await refreshStorageSummary();
     return item;
   }
   // -------------------- Navigation / layout --------------------
@@ -1702,15 +1694,20 @@
     syncNavActive();
     syncTopbarForLayout();
     renderTopbar();
-    renderBreadcrumbs();
     renderSelectionBar();
     renderItems();
     renderEmptyState();
   }
 
+  function canCreateFolderHere() {
+    if (state.location === 'vault' || state.location === 'folders') return true;
+    if (state.location === 'hidden') return !!state.hidden.unlocked;
+    return false;
+  }
+
   function renderTopbar() {
     let title = 'On My Device';
-    let subtitle = 'Vault';
+    let subtitle = 'VDV';
     if (state.location === 'recents') {
       title = 'Recents';
       subtitle = 'Recently opened files';
@@ -1729,6 +1726,9 @@
     } else if (state.location === 'favorites') {
       title = 'Favorites';
       subtitle = 'Pinned files and folders';
+    } else if (state.location === 'settings') {
+      title = 'Settings';
+      subtitle = 'VDV';
     } else if (state.location === 'hidden') {
       const folder = state.hidden.unlocked && state.hidden.currentFolderId !== HIDDEN_ROOT_ID
         ? getItem(state.hidden.currentFolderId) : null;
@@ -1743,6 +1743,8 @@
     topbarTitle.textContent = title;
     topbarSubtitle.textContent = subtitle;
 
+    const inSettings = state.location === 'settings';
+    searchWrap.style.display = inSettings ? 'none' : '';
     searchInput.placeholder = state.location === 'trash' ? 'Search Trash'
       : state.location === 'recents' ? 'Search Recents'
       : state.location === 'folders' ? 'Search Folders'
@@ -1757,15 +1759,20 @@
       ? '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 13h7v6h-7z"/></svg>'
       : '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
 
-    emptyImportBtn.style.display = (state.location === 'trash' || state.location === 'device') ? 'none' : 'inline-flex';
-    if (importBtn) importBtn.style.display = (state.location === 'trash' || state.location === 'device' || (state.location === 'hidden' && !state.hidden.unlocked)) ? 'none' : 'inline-flex';
-    if (selectBtn) selectBtn.style.display = (state.location === 'device') ? 'none' : '';
-    if (sortBtn) sortBtn.style.display = '';
-    if (viewToggleBtn) viewToggleBtn.style.display = '';
+    emptyImportBtn.style.display = (state.location === 'trash' || state.location === 'device' || inSettings) ? 'none' : 'inline-flex';
+    if (importBtn) importBtn.style.display = (state.location === 'trash' || state.location === 'device' || inSettings || (state.location === 'hidden' && !state.hidden.unlocked)) ? 'none' : 'inline-flex';
+    if (selectBtn) selectBtn.style.display = (state.location === 'device' || inSettings) ? 'none' : '';
+    if (sortBtn) sortBtn.style.display = inSettings ? 'none' : '';
+    if (viewToggleBtn) viewToggleBtn.style.display = inSettings ? 'none' : '';
     if (newFolderBtn) newFolderBtn.style.display = 'none';
     if (newTextBtn) newTextBtn.style.display = 'none';
     if (hiddenLockBtn) hiddenLockBtn.style.display = (state.location === 'hidden' && state.hidden.unlocked) ? 'inline-flex' : 'none';
     if (hiddenChangeBtn) hiddenChangeBtn.style.display = state.location === 'hidden' ? 'inline-flex' : 'none';
+    if (sidebarNewFolderBtn) {
+      sidebarNewFolderBtn.style.display = 'flex';
+      sidebarNewFolderBtn.disabled = !canCreateFolderHere();
+      sidebarNewFolderBtn.title = canCreateFolderHere() ? 'Create a new folder' : 'Open a folder location to create a folder';
+    }
     const emptyTrashBtn = document.getElementById('emptyTrashBtn');
     if (emptyTrashBtn) {
       const hasTrash = allItems().some(i => !i.hidden && i.trashed);
@@ -1774,10 +1781,6 @@
     }
   }
 
-  function renderBreadcrumbs() {
-    if (!breadcrumbsEl) return;
-    breadcrumbsEl.innerHTML = '';
-  }
 
   function renderSelectionBar() {
     selectionBar.style.display = state.selecting ? 'flex' : 'none';
@@ -1793,13 +1796,20 @@
   }
 
   function renderItems() {
+    const showSettings = state.location === 'settings';
     const showLocked = state.location === 'hidden' && !state.hidden.unlocked;
+    if (settingsPane) settingsPane.hidden = !showSettings;
     if (hiddenLockedPane) hiddenLockedPane.hidden = !showLocked;
+    if (showSettings) {
+      itemsContainer.innerHTML = '';
+      itemsContainer.style.display = 'none';
+      state.currentItems = [];
+      return;
+    }
+    itemsContainer.style.display = '';
     if (showLocked) {
       itemsContainer.innerHTML = '';
       state.currentItems = [];
-      sectionTitle.textContent = 'Hidden';
-      sectionMeta.textContent = '';
       if (hiddenLockedTitle) hiddenLockedTitle.textContent = state.hidden.hasPassword ? 'Hidden folder is locked' : 'Set up your hidden folder';
       if (hiddenLockedMsg) hiddenLockedMsg.textContent = state.hidden.hasPassword
         ? 'Enter your password to unlock encrypted files. Hidden items never appear in Recents, Favorites, Search, or Trash.'
@@ -1816,22 +1826,6 @@
 
     for (const item of items) {
       itemsContainer.appendChild(renderItemRow(item));
-    }
-
-    sectionTitle.textContent = state.location === 'trash' ? 'Recently Deleted'
-      : state.location === 'recents' ? 'Recents'
-      : state.location === 'folders' ? 'Folders'
-      : state.location === 'files' ? 'All Files'
-      : state.location === 'device' ? 'Device Files'
-      : state.location === 'favorites' ? 'Favorites'
-      : state.location === 'hidden' ? 'Hidden Files'
-      : 'Files';
-    const count = items.length;
-    sectionMeta.textContent = count ? `${count} item${count === 1 ? '' : 's'}` : (state.location === 'device' && state.device.scanning ? 'Scanning…' : '');
-
-    if (newFolderInlineBtn) {
-      const canCreateFolder = state.location === 'folders' || state.location === 'vault' || (state.location === 'hidden' && state.hidden.unlocked);
-      newFolderInlineBtn.style.display = canCreateFolder ? 'inline-flex' : 'none';
     }
   }
 
@@ -1932,8 +1926,9 @@
 
   function renderEmptyState() {
     const hiddenLocked = state.location === 'hidden' && !state.hidden.unlocked;
+    const showSettings = state.location === 'settings';
     const items = state.currentItems;
-    const show = items.length === 0 && !hiddenLocked;
+    const show = !showSettings && items.length === 0 && !hiddenLocked;
     emptyState.style.display = show ? 'block' : 'none';
 
     if (!show) return;
@@ -2123,8 +2118,36 @@
       }
       if (kind === 'pdf') {
         const url = URL.createObjectURL(file);
-        html = `<iframe src="${url}" style="width:100%;height:60vh;border:0;border-radius:10px;background:#fff;"></iframe>`;
-        showModal({ title: item.name, bodyHtml: html, actions: [{ label: 'Close', primary: true, onClick: () => { URL.revokeObjectURL(url); return true; } }, { label: 'Import to Vault', onClick: async () => { URL.revokeObjectURL(url); await importDeviceEntry(item); } }] });
+        showModal({ title: item.name, bodyHtml: `<div id="devicePdfPreview" style="height:65vh;overflow:auto;background:#000;border-radius:10px;padding:10px;"><div style="padding:24px;color:#a1a1a6;text-align:center;">Loading PDF…</div></div>`, actions: [{ label: 'Close', primary: true, onClick: () => { URL.revokeObjectURL(url); return true; } }, { label: 'Import to Vault', onClick: async () => { URL.revokeObjectURL(url); await importDeviceEntry(item); } }] });
+        setTimeout(async () => {
+          try {
+            const host = document.getElementById('devicePdfPreview');
+            if (!host) return;
+            if (!window.pdfjsLib) throw new Error('PDF preview unavailable');
+            const data = await file.arrayBuffer();
+            const pdf = await pdfjsLib.getDocument({ data }).promise;
+            host.innerHTML = '';
+            const maxPages = Math.min(pdf.numPages, 20);
+            for (let p = 1; p <= maxPages; p++) {
+              const page = await pdf.getPage(p);
+              const base = page.getViewport({ scale: 1 });
+              const targetW = Math.max(260, host.clientWidth - 20);
+              const dpr = Math.min(window.devicePixelRatio || 1, 2);
+              const vp = page.getViewport({ scale: (targetW / base.width) * dpr });
+              const canvas = document.createElement('canvas');
+              canvas.width = Math.floor(vp.width); canvas.height = Math.floor(vp.height);
+              canvas.style.width = Math.floor(vp.width / dpr) + 'px';
+              canvas.style.height = 'auto'; canvas.style.display='block'; canvas.style.margin='0 auto 10px'; canvas.style.background='#fff';
+              host.appendChild(canvas);
+              const ctx = canvas.getContext('2d', { alpha:false });
+              ctx.fillStyle='#fff'; ctx.fillRect(0,0,canvas.width,canvas.height);
+              await page.render({ canvasContext: ctx, viewport: vp }).promise;
+            }
+            if (pdf.numPages > maxPages) {
+              const more = document.createElement('div'); more.style.cssText='padding:10px;color:#a1a1a6;text-align:center;font-size:12px;'; more.textContent = `Showing first ${maxPages} of ${pdf.numPages} pages. Import to open full reader.`; host.appendChild(more);
+            }
+          } catch (e) { const host = document.getElementById('devicePdfPreview'); if (host) host.innerHTML = '<div style="padding:24px;color:#ff453a;text-align:center;">Could not preview this PDF.</div>'; }
+        }, 0);
         return;
       }
       if (kind === 'text') {
@@ -2355,7 +2378,6 @@
           state.itemsById.set(item.id, item);
           hideModal();
           render();
-          await refreshStorageSummary();
           openViewer(item.id, { autoEdit: true });
         }}
       ]
@@ -2426,7 +2448,6 @@
           state.selecting = false;
           hideModal();
           render();
-          await refreshStorageSummary();
           toast('Moved to Recently Deleted');
         }}
       ]
@@ -2456,7 +2477,6 @@
     state.selectedIds.clear();
     state.selecting = false;
     render();
-    await refreshStorageSummary();
     toast(n ? 'Restored' : 'Nothing to restore');
   }
 
@@ -2546,11 +2566,75 @@
     toast(msg, { duration: 3200 });
   }
   // -------------------- Viewer / Editor --------------------
+  const PDF_MODE_KEY = 'vdv_pdfReaderMode';
+  function getPdfMode() { const m = localStorage.getItem(PDF_MODE_KEY); return (m === 'page' || m === 'spread' || m === 'continuous') ? m : 'continuous'; }
+  function savePdfMode(m) { localStorage.setItem(PDF_MODE_KEY, m); }
+  function isPdfSpreadMode() { return getPdfMode() === 'spread' && window.innerWidth >= 900; }
+  function pdfDocOpen() { return !!state.viewer.pdfDoc; }
+
   function clearViewerObjectUrl() {
     if (state.viewer.objectUrl) {
       try { URL.revokeObjectURL(state.viewer.objectUrl); } catch {}
       state.viewer.objectUrl = null;
     }
+  }
+
+  function cleanupPdfViewer() {
+    const v = state.viewer;
+    if (!v) return;
+    if (v.pdfRenderTasks && v.pdfRenderTasks.size) {
+      for (const t of v.pdfRenderTasks.values()) { try { t.cancel && t.cancel(); } catch {} }
+      v.pdfRenderTasks.clear();
+    }
+    if (v.pdfObserver) { try { v.pdfObserver.disconnect(); } catch {} v.pdfObserver = null; }
+    if (v.pdfResizeHandler) { window.removeEventListener('resize', v.pdfResizeHandler); v.pdfResizeHandler = null; }
+    if (v.pdfDoc) { try { v.pdfDoc.destroy(); } catch {} v.pdfDoc = null; }
+    v.pdfPageCount = 0;
+    v.pdfCurrentPage = 1;
+    v.pdfZoom = 1;
+    v.pdfPanX = 0; v.pdfPanY = 0;
+  }
+
+  function setViewerChromeVisible(visible) {
+    if (!state.viewer) return;
+    state.viewer.chromeVisible = visible;
+    viewerTopbar.classList.toggle('hidden', !visible);
+    // keep text toolbar in sync (only shown for text docs when chrome is visible)
+    const item = getItem(state.viewer.itemId);
+    const showTextTools = visible && !!item && isTextLike(item) && !isPdfLike(item);
+    viewerTextToolbar.style.display = showTextTools ? 'flex' : 'none';
+    viewerTextToolbar.classList.toggle('visible', showTextTools);
+    if (showTextTools) viewerBody.style.paddingTop = 'calc(110px + var(--safe-top))';
+    else if (viewerBody.classList.contains('text-mode')) viewerBody.style.paddingTop = 'calc(16px + var(--safe-top))';
+  }
+  function toggleViewerChrome() { setViewerChromeVisible(!state.viewer?.chromeVisible); }
+
+  function updatePdfBubble() {
+    if (!pdfDocOpen()) { pdfPageBubbleWrap.style.display = 'none'; pdfModePopover.style.display = 'none'; pdfPageBubble.setAttribute('aria-expanded','false'); return; }
+    pdfPageBubbleWrap.style.display = 'flex';
+    const mode = getPdfMode();
+    const total = state.viewer.pdfPageCount || 1;
+    let text = `${state.viewer.pdfCurrentPage || 1} of ${total}`;
+    if (mode === 'spread' && isPdfSpreadMode()) {
+      const a = state.viewer.pdfCurrentPage || 1;
+      const b = Math.min(total, a + 1);
+      text = a === b ? `${a} of ${total}` : `${a}\u2013${b} of ${total}`;
+    }
+    pdfPageBubbleText.textContent = text;
+    pdfModePopover.querySelectorAll('[data-pdf-mode]').forEach(btn => {
+      const active = btn.dataset.pdfMode === mode;
+      btn.classList.toggle('active', active);
+      const check = btn.querySelector('.pdf-mode-check');
+      if (check) check.textContent = active ? '\u2713' : '';
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+  }
+
+  function closePdfPopover() { pdfModePopover.style.display = 'none'; pdfPageBubble.setAttribute('aria-expanded', 'false'); }
+  function togglePdfPopover() {
+    const open = pdfModePopover.style.display !== 'none';
+    pdfModePopover.style.display = open ? 'none' : 'block';
+    pdfPageBubble.setAttribute('aria-expanded', open ? 'false' : 'true');
   }
 
   function closeViewer(force = false) {
@@ -2571,22 +2655,29 @@
 
   function actuallyCloseViewer() {
     clearViewerObjectUrl();
+    cleanupPdfViewer();
     if (OCR_STATE.pdfDoc && typeof OCR_STATE.pdfDoc.destroy === 'function') {
       try { OCR_STATE.pdfDoc.destroy(); } catch {}
       OCR_STATE.pdfDoc = null;
       OCR_STATE.pdfSourceId = null;
     }
-    if (state.viewer.saveTimer) { clearTimeout(state.viewer.saveTimer); state.viewer.saveTimer = null; }
-    state.viewer = { itemId: null, mode: 'view', dirty: false, originalText: '', objectUrl: null, saveTimer: null, findOpen: false, mdView: 'preview' };
+    if (state.viewer && state.viewer.saveTimer) { clearTimeout(state.viewer.saveTimer); state.viewer.saveTimer = null; }
+    state.viewer = { itemId: null, mode: 'view', dirty: false, originalText: '', objectUrl: null, saveTimer: null, findOpen: false, mdView: 'preview', chromeVisible: false, pdfDoc: null, pdfPageCount: 0, pdfCurrentPage: 1, pdfRenderTasks: new Map(), pdfObserver: null, pdfResizeHandler: null, pdfZoom: 1, pdfPanX: 0, pdfPanY: 0 };
     viewerOverlay.style.display = 'none';
     viewerBody.innerHTML = '';
+    viewerBody.className = 'viewer-body';
+    viewerBody.style.paddingTop = '';
     viewerToolbarLeft.innerHTML = '';
     viewerStatus.textContent = '';
+    viewerTextToolbar.style.display = 'none';
     viewerSaveBtn.style.display = 'none';
     viewerEditToggleBtn.style.display = 'none';
     const findBtn = document.getElementById('viewerFindBtn');
     if (findBtn) findBtn.style.display = 'none';
     if (viewerOcrBtn) viewerOcrBtn.style.display = 'none';
+    pdfPageBubbleWrap.style.display = 'none';
+    closePdfPopover();
+    setViewerChromeVisible(false);
     closeFindBar();
     closeOcrPanel();
     document.body.style.overflow = '';
@@ -2609,31 +2700,44 @@
     if (!item || item.kind !== 'file') return;
     if (item.trashed) { toast('Restore this file before opening'); return; }
 
+    cleanupPdfViewer();
     clearViewerObjectUrl();
+    viewerOverlay.style.display = 'flex';
+    document.body.style.overflow = 'hidden';
+    setViewerChromeVisible(false); // clean full-screen mode on open
+    updateViewerHeader(item);
     state.viewer.itemId = itemId;
     state.viewer.mode = 'view';
     state.viewer.dirty = false;
     state.viewer.originalText = '';
-    state.viewer.mdView = 'preview';
-    if (state.viewer.saveTimer) { clearTimeout(state.viewer.saveTimer); state.viewer.saveTimer = null; }
-
-    updateViewerHeader(item);
-    viewerOverlay.style.display = 'flex';
-    document.body.style.overflow = 'hidden';
+    state.viewer.mdView = state.viewer.mdView || 'preview';
+    state.viewer.chromeVisible = false;
+    state.viewer.pdfDoc = null;
+    state.viewer.pdfPageCount = 0;
+    state.viewer.pdfCurrentPage = 1;
+    state.viewer.pdfRenderTasks = state.viewer.pdfRenderTasks || new Map();
+    state.viewer.pdfObserver = null;
+    state.viewer.pdfResizeHandler = null;
+    state.viewer.pdfZoom = 1;
+    state.viewer.pdfPanX = 0;
+    state.viewer.pdfPanY = 0;
+    closePdfPopover();
+    closeFindBar();
+    closeOcrPanel();
     viewerSaveBtn.style.display = 'none';
     viewerEditToggleBtn.style.display = isEditableTextFile(item) ? 'inline-flex' : 'none';
     viewerEditToggleBtn.textContent = 'Edit';
     const findBtn = document.getElementById('viewerFindBtn');
     if (findBtn) findBtn.style.display = isTextLike(item) ? 'inline-flex' : 'none';
     if (viewerOcrBtn) viewerOcrBtn.style.display = (isImageLike(item) || isPdfLike(item)) ? 'inline-flex' : 'none';
-    closeFindBar();
-    closeOcrPanel();
-    viewerStatus.textContent = '';
+    viewerTextToolbar.style.display = 'none';
     viewerToolbarLeft.innerHTML = '';
-    viewerBody.innerHTML = '<div class="viewer-content-card"><div class="doc-fallback"><p>Loading...</p></div></div>';
+    viewerStatus.textContent = '';
+    viewerBody.innerHTML = '';
+    viewerBody.className = 'viewer-body';
+    viewerBody.style.paddingTop = '';
 
     await touchOpened(itemId);
-    // No full rerender needed, but keeps Recents accurate
     await renderAsyncSafe();
 
     try {
@@ -2642,41 +2746,443 @@
       await renderViewerContent(item, blob);
 
       if (opts.autoEdit && isEditableTextFile(item)) {
+        setViewerChromeVisible(true);
         await enterViewerEditMode();
+        syncViewerTextToolbar();
       }
       if (opts.openOcr && (isImageLike(item) || isPdfLike(item))) {
+        setViewerChromeVisible(true);
         openOcrPanel();
         loadOcrResultIntoPanel(item);
       }
     } catch (err) {
       handleError(err);
-      viewerBody.innerHTML = `<div class="viewer-content-card"><div class="doc-fallback"><div class="big">Unable to open file</div><p>${escapeHtml(err.message || 'Unknown error')}</p></div></div>`;
+      setViewerChromeVisible(true);
+      viewerBody.className = 'viewer-body text-mode';
+      viewerBody.innerHTML = `<div class="viewer-content-card"><div class="doc-unsupported"><strong>Unable to open file</strong><p>${escapeHtml(err.message || 'Unknown error')}</p></div></div>`;
+    }
+  }
+  function syncViewerTextToolbar() {
+    const item = getItem(state.viewer.itemId);
+    const show = !!item && isTextLike(item) && !isPdfLike(item);
+    viewerTextToolbar.style.display = show ? 'flex' : 'none';
+    viewerTextToolbar.classList.toggle('visible', show);
+    viewerBody.classList.toggle('text-mode', show);
+    // when text toolbar is visible, give content room below overlay bars
+    if (show) {
+      viewerBody.style.paddingTop = 'calc(110px + var(--safe-top))';
+    } else {
+      viewerBody.style.paddingTop = '';
+    }
+  }
+
+  function getPdfViewport() { return viewerBody.querySelector('#pdfViewport'); }
+  function getPdfPagesWrap() { return viewerBody.querySelector('#pdfPages'); }
+
+
+
+  function updatePdfZoomTransform() {
+    const wrap = getPdfPagesWrap();
+    if (!wrap) return;
+    const z = state.viewer.pdfZoom || 1;
+    wrap.style.transform = `scale(${z})`;
+    wrap.style.transformOrigin = 'top center';
+    wrap.style.width = z > 1.01 ? `${100 / z}%` : '';
+    const vp = getPdfViewport();
+    if (vp) {
+      const paged = getPdfMode() !== 'continuous';
+      vp.style.overflow = (paged && z <= 1.01) ? 'hidden' : 'auto';
+      vp.style.touchAction = (paged && z <= 1.01) ? 'none' : (paged ? 'pan-x pan-y pinch-zoom' : 'pan-x pan-y pinch-zoom');
+    }
+  }
+
+  function setPdfZoom(nextZoom, opts = {}) {
+    const vp = getPdfViewport();
+    const wrap = getPdfPagesWrap();
+    if (!vp || !wrap) return;
+    const prev = state.viewer.pdfZoom || 1;
+    const z = clamp(nextZoom, 1, 4);
+    // keep center anchored roughly
+    const cx = opts.centerX ?? (vp.clientWidth / 2);
+    const cy = opts.centerY ?? (vp.clientHeight / 2);
+    const rect = wrap.getBoundingClientRect();
+    const contentX = (vp.scrollLeft + cx - (rect.left - vp.getBoundingClientRect().left + vp.scrollLeft)) / prev;
+    const contentY = (vp.scrollTop + cy - (rect.top - vp.getBoundingClientRect().top + vp.scrollTop)) / prev;
+    state.viewer.pdfZoom = z;
+    updatePdfZoomTransform();
+    // adjust scroll to keep point stable
+    requestAnimationFrame(() => {
+      const rect2 = wrap.getBoundingClientRect();
+      const vpRect = vp.getBoundingClientRect();
+      const originOffsetX = rect2.left - vpRect.left + vp.scrollLeft;
+      const originOffsetY = rect2.top - vpRect.top + vp.scrollTop;
+      vp.scrollLeft = (contentX * z + originOffsetX) - cx;
+      vp.scrollTop = (contentY * z + originOffsetY) - cy;
+    });
+  }
+
+  async function renderPdfPageToCanvas(pdfDoc, pageNum, canvas, targetWidth) {
+    const page = await pdfDoc.getPage(pageNum);
+    const base = page.getViewport({ scale: 1 });
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const scale = (targetWidth / base.width) * dpr;
+    const viewport = page.getViewport({ scale });
+    canvas.width = Math.floor(viewport.width);
+    canvas.height = Math.floor(viewport.height);
+    canvas.style.width = Math.floor(viewport.width / dpr) + 'px';
+    canvas.style.height = Math.floor(viewport.height / dpr) + 'px';
+    const ctx = canvas.getContext('2d', { alpha: false });
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    const task = page.render({ canvasContext: ctx, viewport });
+    state.viewer.pdfRenderTasks.set(canvas, task);
+    try { await task.promise; } finally { if (state.viewer.pdfRenderTasks.get(canvas) === task) state.viewer.pdfRenderTasks.delete(canvas); }
+  }
+
+  function getPdfTargetWidth(spread) {
+    const bodyW = viewerBody.clientWidth || window.innerWidth;
+    const pad = 24;
+    if (spread) {
+      const gap = 10;
+      return Math.floor(Math.min(900, (bodyW - pad * 2 - gap) / 2));
+    }
+    return Math.floor(Math.min(1100, bodyW - pad));
+  }
+
+  async function renderPdfContinuous() {
+    const pdf = state.viewer.pdfDoc;
+    const vp = getPdfViewport();
+    const wrap = getPdfPagesWrap();
+    if (!pdf || !vp || !wrap) return;
+    vp.className = 'pdf-reader';
+    wrap.innerHTML = '';
+    const width = getPdfTargetWidth(false);
+    const shells = [];
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const shell = document.createElement('div');
+      shell.className = 'pdf-page-shell';
+      shell.dataset.page = String(i);
+      const ph = document.createElement('div');
+      ph.className = 'pdf-page-placeholder';
+      ph.style.width = width + 'px';
+      shell.appendChild(ph);
+      wrap.appendChild(shell);
+      shells.push(shell);
+    }
+    if (state.viewer.pdfObserver) { try { state.viewer.pdfObserver.disconnect(); } catch {} }
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (!entry.isIntersecting) return;
+        const shell = entry.target;
+        const pageNum = Number(shell.dataset.page);
+        if (shell.dataset.rendered === '1' || shell.dataset.rendering === '1') return;
+        shell.dataset.rendering = '1';
+        const canvas = document.createElement('canvas');
+        canvas.className = 'pdf-page-canvas';
+        shell.innerHTML = '';
+        shell.appendChild(canvas);
+        renderPdfPageToCanvas(pdf, pageNum, canvas, width).then(() => {
+          shell.dataset.rendered = '1';
+          shell.dataset.rendering = '0';
+        }).catch((err) => {
+          shell.dataset.rendering = '0';
+          if (err && err.name === 'RenderingCancelledException') return;
+          console.warn('PDF render error', err);
+        });
+      });
+      // update current page based on visible pages
+      const visible = entries.filter(e => e.isIntersecting).map(e => Number(e.target.dataset.page)).sort((a,b)=>a-b);
+      if (visible.length) { state.viewer.pdfCurrentPage = visible[0]; updatePdfBubble(); }
+    }, { root: vp, rootMargin: '800px 0px', threshold: 0.01 });
+    state.viewer.pdfObserver = io;
+    shells.forEach(s => io.observe(s));
+
+    // also update current page on scroll
+    let scrollTick = null;
+    vp.onscroll = () => {
+      if (scrollTick) return;
+      scrollTick = requestAnimationFrame(() => {
+        scrollTick = null;
+        const vpRect = vp.getBoundingClientRect();
+        let best = 1; let bestDist = Infinity;
+        shells.forEach(s => {
+          const r = s.getBoundingClientRect();
+          const dist = Math.abs((r.top + r.bottom) / 2 - (vpRect.top + vpRect.bottom) / 2);
+          if (dist < bestDist) { bestDist = dist; best = Number(s.dataset.page); }
+        });
+        state.viewer.pdfCurrentPage = best;
+        updatePdfBubble();
+      });
+    };
+    updatePdfBubble();
+  }
+
+  async function renderPdfPaged() {
+    const pdf = state.viewer.pdfDoc;
+    const vp = getPdfViewport();
+    const wrap = getPdfPagesWrap();
+    if (!pdf || !vp || !wrap) return;
+    const spread = isPdfSpreadMode();
+    const mode = getPdfMode();
+    vp.className = 'pdf-reader fit-height';
+    vp.onscroll = null;
+    if (state.viewer.pdfObserver) { try { state.viewer.pdfObserver.disconnect(); } catch {} state.viewer.pdfObserver = null; }
+    wrap.innerHTML = '';
+    const total = pdf.numPages;
+    let pageA = clamp(state.viewer.pdfCurrentPage || 1, 1, total);
+    if (spread) {
+      if (pageA % 2 === 0) pageA = pageA - 1; // keep odd-left spread start
+      if (pageA < 1) pageA = 1;
+    }
+    state.viewer.pdfCurrentPage = pageA;
+    const pages = [pageA];
+    if (spread && pageA + 1 <= total) pages.push(pageA + 1);
+
+    const row = document.createElement('div');
+    row.className = 'pdf-spread';
+    const width = getPdfTargetWidth(spread);
+    for (const p of pages) {
+      const shell = document.createElement('div');
+      shell.className = 'pdf-page-shell';
+      shell.dataset.page = String(p);
+      const canvas = document.createElement('canvas');
+      canvas.className = 'pdf-page-canvas';
+      shell.appendChild(canvas);
+      row.appendChild(shell);
+      try {
+        await renderPdfPageToCanvas(pdf, p, canvas, width);
+      } catch (err) {
+        if (err && err.name === 'RenderingCancelledException') return;
+        throw err;
+      }
+    }
+    wrap.appendChild(row);
+    updatePdfBubble();
+  }
+
+  async function renderPdfCurrentMode() {
+    if (!state.viewer.pdfDoc) return;
+    // cancel any pending renders
+    if (state.viewer.pdfRenderTasks && state.viewer.pdfRenderTasks.size) {
+      for (const t of state.viewer.pdfRenderTasks.values()) { try { t.cancel && t.cancel(); } catch {} }
+      state.viewer.pdfRenderTasks.clear();
+    }
+    const mode = getPdfMode();
+    if (mode === 'continuous') await renderPdfContinuous();
+    else await renderPdfPaged();
+    updatePdfZoomTransform();
+    updatePdfBubble();
+  }
+
+  function goPdfPage(delta) {
+    const mode = getPdfMode();
+    if (mode === 'continuous') return;
+    const total = state.viewer.pdfPageCount || 1;
+    const spread = isPdfSpreadMode();
+    const step = spread ? 2 : 1;
+    let next = (state.viewer.pdfCurrentPage || 1) + (delta * step);
+    next = clamp(next, 1, total);
+    if (spread && next % 2 === 0) next = Math.max(1, next - 1);
+    if (next === state.viewer.pdfCurrentPage) return;
+    state.viewer.pdfCurrentPage = next;
+    renderPdfCurrentMode().catch(handleError);
+  }
+
+  function attachPdfInteractions(viewport) {
+    let pointers = new Map();
+    let pinchStartDist = 0;
+    let pinchStartZoom = 1;
+    let lastTapTime = 0;
+    let lastTapX = 0; let lastTapY = 0;
+    let swipeStart = null;
+    let suppressClickUntil = 0;
+
+    const dist = (a,b) => Math.hypot(a.clientX-b.clientX, a.clientY-b.clientY);
+    viewport.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('#pdfPageBubbleWrap')) return;
+      viewport.setPointerCapture && viewport.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId, { x:e.clientX, y:e.clientY, startX:e.clientX, startY:e.clientY, t:Date.now() });
+      if (pointers.size === 2) {
+        const pts = [...pointers.values()];
+        pinchStartDist = Math.hypot(pts[0].x-pts[1].x, pts[0].y-pts[1].y);
+        pinchStartZoom = state.viewer.pdfZoom || 1;
+        swipeStart = null;
+      } else if (pointers.size === 1) {
+        swipeStart = { x:e.clientX, y:e.clientY, t:Date.now(), moved:false };
+      }
+    });
+    viewport.addEventListener('pointermove', (e) => {
+      if (!pointers.has(e.pointerId)) return;
+      const p = pointers.get(e.pointerId); p.x = e.clientX; p.y = e.clientY; pointers.set(e.pointerId, p);
+      if (pointers.size === 2) {
+        const pts = [...pointers.values()];
+        const d = Math.hypot(pts[0].x-pts[1].x, pts[0].y-pts[1].y);
+        if (pinchStartDist > 0) {
+          const ratio = d / pinchStartDist;
+          setPdfZoom(pinchStartZoom * ratio, { centerX: (pts[0].x+pts[1].x)/2 - viewport.getBoundingClientRect().left, centerY: (pts[0].y+pts[1].y)/2 - viewport.getBoundingClientRect().top });
+          suppressClickUntil = Date.now() + 400;
+        }
+      } else if (swipeStart && pointers.size === 1) {
+        const dx = e.clientX - swipeStart.x;
+        const dy = e.clientY - swipeStart.y;
+        if (Math.abs(dx) > 8 || Math.abs(dy) > 8) swipeStart.moved = true;
+      }
+    });
+    function endPointer(e) {
+      const start = pointers.get(e.pointerId);
+      pointers.delete(e.pointerId);
+      if (pointers.size < 2) { pinchStartDist = 0; }
+      if (!start) return;
+      if (e.target.closest('#pdfPageBubbleWrap')) return;
+      const dx = e.clientX - start.startX;
+      const dy = e.clientY - start.startY;
+      const dt = Date.now() - start.t;
+      const moved = Math.abs(dx) > 10 || Math.abs(dy) > 10;
+      const zoomed = (state.viewer.pdfZoom || 1) > 1.02;
+      const mode = getPdfMode();
+
+      // swipe page turn (paged modes, not zoomed)
+      if (!zoomed && mode !== 'continuous' && moved && Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.2 && dt < 800) {
+        goPdfPage(dx < 0 ? 1 : -1);
+        suppressClickUntil = Date.now() + 400;
+        swipeStart = null;
+        return;
+      }
+
+      // tap / double tap
+      if (!moved && dt < 350 && pointers.size === 0) {
+        const now = Date.now();
+        const nearLast = (now - lastTapTime) < 320 && Math.hypot(e.clientX-lastTapX, e.clientY-lastTapY) < 24;
+        if (nearLast) {
+          // double tap zoom
+          const rect = viewport.getBoundingClientRect();
+          if ((state.viewer.pdfZoom || 1) > 1.2) setPdfZoom(1, { centerX: e.clientX-rect.left, centerY: e.clientY-rect.top });
+          else setPdfZoom(2.2, { centerX: e.clientX-rect.left, centerY: e.clientY-rect.top });
+          lastTapTime = 0;
+          suppressClickUntil = Date.now() + 500;
+          return;
+        }
+        lastTapTime = now; lastTapX = e.clientX; lastTapY = e.clientY;
+
+        if (Date.now() < suppressClickUntil) return;
+        // tap zones / center toggle
+        const rect = viewport.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const ratio = x / Math.max(1, rect.width);
+        if (mode !== 'continuous' && !zoomed) {
+          if (ratio < 0.28) { goPdfPage(-1); return; }
+          if (ratio > 0.72) { goPdfPage(1); return; }
+        }
+        // center tap toggles chrome
+        toggleViewerChrome();
+      }
+      swipeStart = null;
+    }
+    viewport.addEventListener('pointerup', endPointer);
+    viewport.addEventListener('pointercancel', endPointer);
+
+    // mouse wheel zoom (desktop convenience)
+    viewport.addEventListener('wheel', (e) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const rect = viewport.getBoundingClientRect();
+      const factor = e.deltaY < 0 ? 1.12 : 0.9;
+      setPdfZoom((state.viewer.pdfZoom || 1) * factor, { centerX: e.clientX-rect.left, centerY: e.clientY-rect.top });
+    }, { passive:false });
+  }
+
+  async function renderPdfViewer(item, blob) {
+    viewerBody.className = 'viewer-body';
+    viewerBody.style.paddingTop = '';
+    viewerTextToolbar.style.display = 'none';
+    viewerTextToolbar.classList.remove('visible');
+    viewerToolbarLeft.innerHTML = '';
+    viewerStatus.textContent = '';
+    pdfPageBubbleWrap.style.display = 'flex';
+    closePdfPopover();
+
+    const url = URL.createObjectURL(blob);
+    state.viewer.objectUrl = url;
+
+    viewerBody.innerHTML = `
+      <div class="pdf-reader" id="pdfViewport">
+        <div class="pdf-reader-loading" id="pdfLoading">Loading PDF…</div>
+        <div class="pdf-pages" id="pdfPages" style="display:none;"></div>
+      </div>
+    `;
+
+    const viewport = getPdfViewport();
+    attachPdfInteractions(viewport);
+
+    try {
+      const data = await blob.arrayBuffer();
+      const task = pdfjsLib.getDocument({ data, url: undefined });
+      const pdf = await task.promise;
+      state.viewer.pdfDoc = pdf;
+      state.viewer.pdfPageCount = pdf.numPages;
+      state.viewer.pdfCurrentPage = 1;
+      state.viewer.pdfZoom = 1;
+      state.viewer.pdfPanX = 0;
+      state.viewer.pdfPanY = 0;
+      const loading = viewerBody.querySelector('#pdfLoading');
+      if (loading) loading.remove();
+      const pagesWrap = getPdfPagesWrap();
+      if (pagesWrap) pagesWrap.style.display = '';
+      await renderPdfCurrentMode();
+      updatePdfBubble();
+
+      // rerender on resize (debounced)
+      let rt = null;
+      state.viewer.pdfResizeHandler = () => {
+        clearTimeout(rt);
+        rt = setTimeout(() => { renderPdfCurrentMode().catch(console.warn); }, 180);
+      };
+      window.addEventListener('resize', state.viewer.pdfResizeHandler);
+    } catch (err) {
+      console.error(err);
+      const loading = viewerBody.querySelector('#pdfLoading');
+      if (loading) {
+        loading.className = 'pdf-reader-error';
+        loading.textContent = 'Could not render this PDF locally. You can still export it from the top bar.';
+      }
+      throw err;
     }
   }
 
   async function renderViewerContent(item, blob) {
     viewerBody.innerHTML = '';
     viewerToolbarLeft.innerHTML = '';
-
-    const card = document.createElement('div');
-    card.className = 'viewer-content-card';
+    viewerTextToolbar.style.display = 'none';
+    viewerTextToolbar.classList.remove('visible');
+    pdfPageBubbleWrap.style.display = 'none';
+    closePdfPopover();
 
     if (isImageLike(item)) {
+      viewerBody.className = 'viewer-body';
+    viewerBody.style.paddingTop = '';
       const url = URL.createObjectURL(blob);
       state.viewer.objectUrl = url;
-      card.innerHTML = `
-        <div class="inline-note">Image preview (local). You can export the original file to your device.</div>
-        <div class="doc-image-wrap"><img src="${url}" alt="${escapeHtml(item.name)}"></div>
-      `;
-      viewerToolbarLeft.innerHTML = `<span style="font-size:13px;color:var(--text-muted);">Zoom using browser gestures/controls</span>`;
-    } else if (isPdfLike(item)) {
-      const url = URL.createObjectURL(blob);
-      state.viewer.objectUrl = url;
-      card.innerHTML = `
-        <div class="inline-note">PDF preview (local). For scanned/image PDFs, use <strong>OCR</strong> to extract copyable text.</div>
-        <iframe class="doc-pdf" src="${url}" title="${escapeHtml(item.name)}"></iframe>
-      `;
-    } else if (isTextLike(item)) {
+      const card = document.createElement('div');
+      card.className = 'viewer-content-card';
+      card.style.background = '#000';
+      card.style.border = 'none';
+      card.style.borderRadius = '0';
+      card.innerHTML = `<div class="doc-image-wrap"><img src="${url}" alt="${escapeHtml(item.name)}"></div>`;
+      viewerBody.appendChild(card);
+      return;
+    }
+
+    if (isPdfLike(item)) {
+      await renderPdfViewer(item, blob);
+      return;
+    }
+
+    if (isTextLike(item)) {
+      viewerBody.className = 'viewer-body text-mode';
+      const card = document.createElement('div');
+      card.className = 'viewer-content-card';
+
       const text = await blob.text();
       state.viewer.originalText = text;
       const note = document.createElement('div');
@@ -2700,15 +3206,14 @@
         md.id = 'docMarkdownView';
         md.innerHTML = renderMarkdownToHtml(text);
         card.appendChild(md);
-        pre.id = 'docTextView';
         pre.hidden = true;
-        card.appendChild(pre); // keep source in DOM for find/replace logic
+        card.appendChild(pre);
       } else {
         card.appendChild(pre);
       }
 
       const ext = getExt(item.name);
-      let tools = `<span style="font-size:13px;color:var(--text-muted);">${escapeHtml(displayTypeLabel(item))} • ${escapeHtml(formatBytes(item.size))}</span>`;
+      let tools = `<span style="font-size:13px;color:#a1a1a6;">${escapeHtml(displayTypeLabel(item))} • ${escapeHtml(formatBytes(item.size))}</span>`;
       if (markdown) {
         tools += `<button class="pill-btn" id="mdViewBtn" style="margin-left:8px;">${state.viewer.mdView === 'source' ? 'Markdown Preview' : 'Source'}</button>`;
       }
@@ -2718,6 +3223,11 @@
         tools += `<button class="pill-btn" id="csvTableBtn" style="margin-left:8px;">Table View</button>`;
       }
       viewerToolbarLeft.innerHTML = tools;
+      // keep hidden if chrome is hidden (full-screen open); setViewerChromeVisible manages visibility
+      const showTextTools = !!state.viewer.chromeVisible;
+      viewerTextToolbar.style.display = showTextTools ? 'flex' : 'none';
+      viewerTextToolbar.classList.toggle('visible', showTextTools);
+      viewerBody.style.paddingTop = showTextTools ? 'calc(110px + var(--safe-top))' : 'calc(16px + var(--safe-top))';
 
       setTimeout(() => {
         const mdBtn = viewerBody.querySelector('#mdViewBtn');
@@ -2731,32 +3241,36 @@
         const csvBtn = viewerBody.querySelector('#csvTableBtn');
         if (csvBtn) csvBtn.addEventListener('click', () => toggleCsvTableView(item.id));
       }, 0);
-    } else {
-      const kindLabel = displayTypeLabel(item);
-      card.innerHTML = `
-        <div class="doc-fallback">
-          <div class="big">Preview not available (Phase 1)</div>
-          <p><strong>${escapeHtml(item.name)}</strong></p>
-          <p>This file type (${escapeHtml(kindLabel)}) is stored in your local vault, but rich viewing/editing for it isn’t enabled in Phase 1 yet.</p>
-          <p>You can export the original file to your device.</p>
-          <div class="actions">
-            <button class="pill-btn primary" id="fallbackExportBtn">Export / Save to Device</button>
-          </div>
-        </div>
-      `;
-      // wire fallback button after append
-      setTimeout(() => {
-        const btn = card.querySelector('#fallbackExportBtn');
-        if (btn) btn.addEventListener('click', () => exportItem(item.id));
-      }, 0);
+
+      viewerBody.appendChild(card);
+      return;
     }
 
+    viewerBody.className = 'viewer-body text-mode';
+    const kindLabel = displayTypeLabel(item);
+    const card = document.createElement('div');
+    card.className = 'viewer-content-card';
+    card.innerHTML = `
+      <div class="doc-unsupported">
+        <div style="font-size:18px;font-weight:700;color:#f5f5f7;margin-bottom:8px;">Preview not available</div>
+        <p><strong>${escapeHtml(item.name)}</strong></p>
+        <p>This file type (${escapeHtml(kindLabel)}) is stored in your local vault, but rich viewing/editing for it isn’t enabled yet.</p>
+        <p>You can export the original file to your device.</p>
+        <div class="actions" style="margin-top:14px;">
+          <button class="pill-btn primary" id="fallbackExportBtn">Export / Save to Device</button>
+        </div>
+      </div>
+    `;
+    setTimeout(() => {
+      const btn = card.querySelector('#fallbackExportBtn');
+      if (btn) btn.addEventListener('click', () => exportItem(item.id));
+    }, 0);
     viewerBody.appendChild(card);
   }
-
   async function enterViewerEditMode() {
     const item = getItem(state.viewer.itemId);
     if (!item || !isEditableTextFile(item)) return;
+    setViewerChromeVisible(true);
 
     // For markdown preview mode, switch to source view first so the text node exists.
     if (isMarkdownFile(item) && !viewerBody.querySelector('#docTextView')) {
@@ -2788,6 +3302,7 @@
 
     pre.replaceWith(textarea);
     textarea.focus();
+    syncViewerTextToolbar();
   }
 
   async function exitViewerEditMode() {
@@ -3150,34 +3665,6 @@
     }, 1200);
   }
   // -------------------- Storage summary --------------------
-  async function refreshStorageSummary() {
-    try {
-      const items = allItems().filter(i => i.kind === 'file' && !i.trashed && !i.hidden);
-      const used = items.reduce((sum, it) => sum + (Number(it.size) || 0), 0);
-      let quotaText = '';
-      let percent = 0;
-      if (navigator.storage && navigator.storage.estimate) {
-        const est = await navigator.storage.estimate();
-        const quota = est.quota || 0;
-        const usage = est.usage || used;
-        if (quota > 0) {
-          percent = clamp((usage / quota) * 100, 0, 100);
-          quotaText = `${formatBytes(usage)} used of ${formatBytes(quota)}`;
-        } else {
-          quotaText = `${formatBytes(used)} stored locally`;
-        }
-      } else {
-        quotaText = `${formatBytes(used)} stored locally`;
-      }
-      storageSummary.textContent = quotaText;
-      storageBarFill.style.width = percent ? `${percent}%` : '8%';
-      storageBarFill.style.background = percent > 90 ? 'var(--red)' : 'var(--accent)';
-    } catch (err) {
-      console.warn('Storage estimate failed', err);
-      storageSummary.textContent = 'Local vault';
-    }
-  }
-
   async function renderAsyncSafe() {
     // Keep UI responsive when called from background-ish places
     render();
@@ -3573,7 +4060,6 @@
     await dbPutItem(item);
     state.itemsById.set(item.id, item);
     render();
-    await refreshStorageSummary();
     toast('Saved OCR text as .txt in the vault');
   }
 
@@ -3667,6 +4153,11 @@
       }
     });
 
+    if (sidebarNewFolderBtn) sidebarNewFolderBtn.addEventListener('click', () => {
+      if (!canCreateFolderHere()) { toast('Open a folder location to create a folder'); return; }
+      promptNewFolder();
+    });
+
     // View/sort/select
     viewToggleBtn.addEventListener('click', () => {
       state.viewMode = state.viewMode === 'list' ? 'grid' : 'list';
@@ -3703,9 +4194,42 @@
       }
     });
 
+    // PDF page bubble / mode popover
+    if (pdfPageBubble) pdfPageBubble.addEventListener('click', (e) => { e.stopPropagation(); togglePdfPopover(); });
+    if (pdfModePopover) pdfModePopover.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-pdf-mode]');
+      if (!btn) return;
+      e.stopPropagation();
+      const mode = btn.dataset.pdfMode;
+      savePdfMode(mode);
+      updatePdfBubble();
+      closePdfPopover();
+      if (pdfDocOpen()) { renderPdfCurrentMode().catch(handleError); }
+    });
+    document.addEventListener('click', (e) => {
+      if (pdfModePopover && pdfModePopover.style.display !== 'none' && !e.target.closest('#pdfPageBubbleWrap')) closePdfPopover();
+    });
+
+    // Full-screen chrome toggle for non-PDF documents (PDF uses its own gesture handler)
+    viewerBody.addEventListener('click', (e) => {
+      if (pdfDocOpen()) return;
+      if (e.target.closest('button,a,input,textarea,select,label,.pdf-page-bubble-wrap,.viewer-text-toolbar,#ocrPanel,#findBar,.modal-overlay,.context-menu')) return;
+      const sel = window.getSelection && String(window.getSelection());
+      if (sel) return;
+      toggleViewerChrome();
+    });
+
     // Import
-    if (importBtn) importBtn.addEventListener('click', () => fileInput && fileInput.click());
-    if (emptyImportBtn) emptyImportBtn.addEventListener('click', () => fileInput && fileInput.click());
+    if (importBtn) importBtn.addEventListener('click', () => {
+      if (state.location === 'trash') { toast('Switch out of Trash to import files'); return; }
+      if (state.location === 'hidden' && !state.hidden.unlocked) { toast('Unlock the hidden folder first'); return; }
+      fileInput && fileInput.click();
+    });
+    if (emptyImportBtn) emptyImportBtn.addEventListener('click', () => {
+      if (state.location === 'trash') { toast('Switch out of Trash to import files'); return; }
+      if (state.location === 'hidden' && !state.hidden.unlocked) { toast('Unlock the hidden folder first'); return; }
+      fileInput && fileInput.click();
+    });
     if (fileInput) fileInput.addEventListener('change', async (e) => {
       const files = e.target.files;
       if (!files || !files.length) return;
@@ -3715,7 +4239,7 @@
 
     // New folder
     if (newFolderBtn) newFolderBtn.addEventListener('click', promptNewFolder);
-    if (newFolderInlineBtn) newFolderInlineBtn.addEventListener('click', promptNewFolder);
+  
     if (emptyNewFolderBtn) emptyNewFolderBtn.addEventListener('click', promptNewFolder);
     if (deviceScanBtn) deviceScanBtn.addEventListener('click', scanDeviceDirectory);
     if (devicePickFilesBtn) devicePickFilesBtn.addEventListener('click', () => {
@@ -3971,7 +4495,6 @@
     try {
       const res = await importFiles(fileList, target);
       render();
-      await refreshStorageSummary();
       if (res.failed) toast(`Imported ${res.added} file(s), ${res.failed} failed`);
       else toast(`Imported ${res.added} file${res.added === 1 ? '' : 's'} to vault`);
     } catch (err) {
@@ -4011,8 +4534,6 @@
         const fresh = await dbGetAllItems();
         rebuildIndex(fresh);
       }
-
-      await refreshStorageSummary();
       render();
       window.__VDV.ready = true;
     } catch (err) {
