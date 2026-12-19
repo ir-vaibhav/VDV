@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#f7f7f8" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="VDV" />
+  <title>VDV</title>
+  <link rel="icon" type="image/svg+xml" href="icons/icon-192.svg" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app" class="app" data-layout="compact">
+    <!-- Sidebar (tablet/desktop) -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <div class="sidebar-title">Browse</div>
+        <button class="icon-btn sidebar-close" id="sidebarCloseBtn" aria-label="Close sidebar" title="Close sidebar">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="sidebar-section">
+        <div class="sidebar-section-label">Locations</div>
+        <button class="nav-item active" data-location="vault">
+          <span class="nav-icon">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h2.1c.5 0 .98.2 1.33.55l.72.72c.35.35.83.55 1.33.55H17.5A2.5 2.5 0 0 1 20 9.32V16.5A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5v-9Z"/></svg>
+          </span>
+          <span class="nav-label">On My Device</span>
+        </button>
+        <button class="nav-item" data-location="files">
+          <span class="nav-icon">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M14 3v5h5"/></svg>
+          </span>
+          <span class="nav-label">Files</span>
+        </button>
+        <button class="nav-item" data-location="folders">
+          <span class="nav-icon">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2h7.5A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5v-9Z"/><path d="M12 11v4M10 13h4"/></svg>
+          </span>
+          <span class="nav-label">Folders</span>
+        </button>
+        <button class="nav-item" data-location="recents">
+          <span class="nav-icon">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>
+          </span>
+          <span class="nav-label">Recents</span>
+        </button>
+        <button class="nav-item" data-location="favorites">
+          <span class="nav-icon">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m12 4 2.5 5 5.5.8-4 3.9.9 5.6-4.9-2.6-4.9 2.6.9-5.6-4-3.9 5.5-.8z"/></svg>
+          </span>
+          <span class="nav-label">Favorites</span>
+        </button>
+        <button class="nav-item" data-location="hidden">
+          <span class="nav-icon">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15" r="1"/></svg>
+          </span>
+          <span class="nav-label">Hidden</span>
+        </button>
+        <button class="nav-item" data-location="trash">
+          <span class="nav-icon">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 7h14M9 7V5h6v2M8 7l1 12h6l1-12"/></svg>
+          </span>
+          <span class="nav-label">Trash</span>
+        </button>
+      </div>
+      <div class="sidebar-section sidebar-section-bottom">
+        <div class="storage-card">
+          <div class="storage-card-title">VDV Storage</div>
+          <div class="storage-card-sub" id="storageSummary">Calculating...</div>
+          <div class="storage-bar"><div class="storage-bar-fill" id="storageBarFill" style="width:0%"></div></div>
+          <div class="storage-actions">
+            <button class="storage-link-btn" id="backupBtn" type="button">Backup</button>
+            <button class="storage-link-btn" id="restoreBtn" type="button">Restore</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main area -->
+    <div class="main">
+      <!-- Top bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn" id="sidebarToggleBtn" aria-label="Sidebar" title="Browse">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+          </button>
+          <button class="icon-btn back-btn" id="backBtn" aria-label="Back" title="Back" style="display:none;">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <div class="title-block">
+            <div class="topbar-title" id="topbarTitle">On My Device</div>
+            <div class="topbar-subtitle" id="topbarSubtitle">VDV</div>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <div class="search-wrap" id="searchWrap">
+            <svg class="search-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="searchInput" class="search-input" type="search" placeholder="Search" aria-label="Search files" />
+          </div>
+          <button class="icon-btn" id="viewToggleBtn" aria-label="Toggle view" title="Toggle view">
+            <svg id="viewToggleIcon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 13h7v6h-7z"/></svg>
+          </button>
+          <button class="icon-btn" id="sortBtn" aria-label="Sort" title="Sort">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 4v16M7 4 4 7m3-3 3 3M14 6h6M14 12h5M14 18h4"/></svg>
+          </button>
+          <button class="icon-btn" id="selectBtn" aria-label="Select" title="Select">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="m9 12 2 2 4-5"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Selection bar -->
+      <div class="selection-bar" id="selectionBar" style="display:none;">
+        <div class="selection-left">
+          <span id="selectionCount">0 selected</span>
+        </div>
+        <div class="selection-actions">
+          <button class="pill-btn" id="selectAllBtn">Select All</button>
+          <button class="pill-btn" id="bulkExportBtn">Export</button>
+          <button class="pill-btn danger" id="bulkDeleteBtn">Delete</button>
+          <button class="pill-btn" id="cancelSelectBtn">Done</button>
+        </div>
+      </div>
+
+      <!-- Content -->
+      <main class="content" id="contentArea">
+        <div class="drop-overlay" id="dropOverlay">
+          <div class="drop-overlay-card">
+            <div class="drop-overlay-icon">
+              <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12M8 11l4 4 4-4M5 19h14"/></svg>
+            </div>
+            <div class="drop-overlay-title">Drop files to import</div>
+            <div class="drop-overlay-sub">Files will be copied into your local vault</div>
+          </div>
+        </div>
+
+        <div class="section-header">
+          <div class="section-header-left">
+            <div class="section-title" id="sectionTitle">Files</div>
+            <div class="section-meta" id="sectionMeta"></div>
+          </div>
+          <div class="section-header-right">
+            <button class="pill-btn" id="newFolderInlineBtn" style="display:none;">New Folder</button>
+          </div>
+        </div>
+
+        <section class="hidden-pane" id="hiddenLockedPane" hidden>
+          <div class="hidden-lock-card">
+            <div class="hidden-lock-icon">
+              <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15" r="1.2"/></svg>
+            </div>
+            <h2 class="hidden-lock-title" id="hiddenLockedTitle">Hidden folder is locked</h2>
+            <p class="modal-message" id="hiddenLockedMsg">Enter your password to unlock encrypted files.</p>
+            <p class="hidden-error" id="hiddenError"></p>
+            <button class="pill-btn primary hidden-lock-action" id="hiddenPrimaryBtn">Unlock</button>
+            <p class="hidden-lock-footnote">Everything stays on this device. No account, no cloud sync.</p>
+          </div>
+        </section>
+
+        <div id="itemsContainer" class="items-grid list-mode" aria-live="polite">
+          <!-- items rendered here -->
+        </div>
+
+        <div class="empty-state" id="emptyState" style="display:none;">
+          <div class="empty-icon">
+            <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h2.1c.5 0 .98.2 1.33.55l.72.72c.35.35.83.55 1.33.55H17.5A2.5 2.5 0 0 1 20 9.32V16.5A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5v-9Z"/></svg>
+          </div>
+          <div class="empty-title" id="emptyTitle">No files yet</div>
+          <div class="empty-sub" id="emptySub">Import files from your device. They’ll be copied into this app’s local vault.</div>
+          <button class="pill-btn primary" id="emptyImportBtn">Import Files</button>
+          <button class="pill-btn primary" id="emptyNewFolderBtn" style="display:none;">New Folder</button>
+          <button class="pill-btn primary" id="deviceScanBtn" style="display:none;">Choose Folder to Scan</button>
+          <button class="pill-btn" id="devicePickFilesBtn" style="display:none;">Choose Files</button>
+        </div>
+      </main>
+
+      <!-- Mobile bottom nav (iPhone layout) -->
+      <nav class="mobile-nav" id="mobileNav">
+        <button class="mobile-nav-item active" data-mobile="device">
+          <span class="mobile-nav-icon">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="16" height="11" rx="2"/><path d="M8 19h8"/></svg>
+          </span>
+          <span class="mobile-nav-label">Device</span>
+        </button>
+        <button class="mobile-nav-item" data-mobile="files">
+          <span class="mobile-nav-icon">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M14 3v5h5"/></svg>
+          </span>
+          <span class="mobile-nav-label">Files</span>
+        </button>
+        <button class="mobile-nav-item" data-mobile="favorites">
+          <span class="mobile-nav-icon">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m12 4 2.5 5 5.5.8-4 3.9.9 5.6-4.9-2.6-4.9 2.6.9-5.6-4-3.9 5.5-.8z"/></svg>
+          </span>
+          <span class="mobile-nav-label">Favorites</span>
+        </button>
+        <button class="mobile-nav-item" data-mobile="hidden">
+          <span class="mobile-nav-icon">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15" r="1"/></svg>
+          </span>
+          <span class="mobile-nav-label">Hidden</span>
+        </button>
+        <button class="mobile-nav-item" data-mobile="search">
+          <span class="mobile-nav-icon">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          </span>
+          <span class="mobile-nav-label">Search</span>
+        </button>
+      </nav>
+    </div>
+  </div>
+
+  <!-- Context menu -->
+  <div class="context-menu" id="contextMenu" style="display:none;"></div>
+
+  <!-- Modal -->
+  <div class="modal-overlay" id="modalOverlay" style="display:none;">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-header">
+        <div class="modal-title" id="modalTitle"></div>
+        <button class="icon-btn" id="modalCloseBtn" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-actions" id="modalActions"></div>
+    </div>
+  </div>
+
+  <!-- Viewer / Editor -->
+  <div class="viewer-overlay" id="viewerOverlay" style="display:none;">
+    <div class="viewer">
+      <header class="viewer-topbar">
+        <div class="viewer-left">
+          <button class="icon-btn" id="viewerBackBtn" aria-label="Close viewer">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <div class="viewer-title-wrap">
+            <div class="viewer-title" id="viewerTitle">Document</div>
+            <div class="viewer-sub" id="viewerSub">Saved locally</div>
+          </div>
+        </div>
+        <div class="viewer-right">
+          <button class="pill-btn" id="viewerDownloadBtn">Export</button>
+          <button class="pill-btn" id="viewerOcrBtn" style="display:none;">OCR</button>
+          <button class="pill-btn" id="viewerFindBtn" style="display:none;">Find</button>
+          <button class="pill-btn" id="viewerEditToggleBtn" style="display:none;">Edit</button>
+          <button class="pill-btn primary" id="viewerSaveBtn" style="display:none;">Save</button>
+        </div>
+      </header>
+      <div class="viewer-toolbar" id="viewerToolbar">
+        <div class="viewer-toolbar-left" id="viewerToolbarLeft"></div>
+        <div class="viewer-toolbar-right" id="viewerToolbarRight">
+          <span class="viewer-status" id="viewerStatus"></span>
+        </div>
+      </div>
+      <div class="ocr-panel" id="ocrPanel" style="display:none;">
+        <div class="ocr-panel-header">
+          <div>
+            <div class="ocr-panel-title">Text Recognition (OCR)</div>
+            <div class="ocr-panel-sub">Runs fully offline. Text is saved inside this app’s vault.</div>
+          </div>
+          <button class="icon-btn" id="ocrCloseBtn" aria-label="Close OCR panel" title="Close">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="ocr-panel-body">
+          <div class="ocr-controls">
+            <div class="ocr-field">
+              <label class="field-label" for="ocrLangSelect">Language</label>
+              <select id="ocrLangSelect" class="text-input select-input">
+                <option value="eng">English (bundled)</option>
+              </select>
+            </div>
+            <div class="ocr-field" id="ocrPageRangeField" style="display:none;">
+              <label class="field-label" for="ocrPageStart">Pages</label>
+              <div class="ocr-page-range">
+                <input id="ocrPageStart" class="text-input" type="number" min="1" value="1" />
+                <span>to</span>
+                <input id="ocrPageEnd" class="text-input" type="number" min="1" value="1" />
+              </div>
+            </div>
+            <div class="ocr-field ocr-field-actions">
+              <button class="pill-btn primary" id="ocrRunBtn">Run OCR</button>
+              <button class="pill-btn" id="ocrCancelBtn" disabled>Cancel</button>
+            </div>
+          </div>
+
+          <div class="ocr-progress-wrap" id="ocrProgressWrap" style="display:none;">
+            <div class="ocr-progress-bar"><div class="ocr-progress-fill" id="ocrProgressFill"></div></div>
+            <div class="ocr-progress-text" id="ocrProgressText">Preparing…</div>
+          </div>
+
+          <div class="ocr-status" id="ocrStatus"></div>
+
+          <div class="ocr-result-head">
+            <div class="ocr-result-title">Extracted Text</div>
+            <div class="ocr-result-tools">
+              <select id="ocrPageSelect" class="text-input select-input compact-select" title="Show page">
+                <option value="all">All pages</option>
+              </select>
+              <button class="pill-btn" id="ocrCopyBtn">Copy</button>
+              <button class="pill-btn" id="ocrCopyAllBtn">Copy All</button>
+              <button class="pill-btn" id="ocrSaveTxtBtn">Save as .txt</button>
+              <button class="pill-btn danger" id="ocrClearBtn">Clear</button>
+            </div>
+          </div>
+          <textarea id="ocrResult" class="ocr-result" spellcheck="false" placeholder="Run OCR to extract text. The result will be selectable and copyable here."></textarea>
+          <div class="ocr-hint" id="ocrHint">Tip: For scanned PDFs, OCR reads each page as an image. Higher resolution gives better results but takes longer.</div>
+        </div>
+      </div>
+
+      <div class="viewer-findbar" id="viewerFindBar" style="display:none;">
+        <input id="findInput" class="text-input find-input" type="text" placeholder="Find" />
+        <input id="replaceInput" class="text-input find-input" type="text" placeholder="Replace" />
+        <div class="viewer-find-actions">
+          <button class="pill-btn" id="findPrevBtn">Prev</button>
+          <button class="pill-btn" id="findNextBtn">Next</button>
+          <button class="pill-btn" id="replaceBtn">Replace</button>
+          <button class="pill-btn" id="replaceAllBtn">Replace All</button>
+          <button class="pill-btn" id="closeFindBtn">Done</button>
+        </div>
+        <div class="find-meta" id="findMeta"></div>
+      </div>
+      <div class="viewer-body" id="viewerBody"></div>
+    </div>
+  </div>
+
+  <!-- Hidden file inputs -->
+  <input type="file" id="fileInput" multiple hidden />
+  <input type="file" id="restoreInput" accept=".json,.vault.json,application/json" hidden />
+
+  <!-- Toasts -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <!-- Offline OCR / PDF rasterization libraries (local vendor files) -->
+  <script src="vendor/pdfjs/pdf.min.js"></script>
+  <script src="vendor/pdfjs/pdf.image_decoders.min.js"></script>
+  <script src="vendor/tesseract/tesseract.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
