@@ -269,57 +269,71 @@
       </div>
       <div class="ocr-panel" id="ocrPanel" style="display:none;">
         <div class="ocr-panel-header">
-          <div>
+          <div class="ocr-panel-heading">
             <div class="ocr-panel-title">Text Recognition (OCR)</div>
-            <div class="ocr-panel-sub">Runs fully offline. Text is saved inside this app’s vault.</div>
+            <div class="ocr-panel-sub">Runs fully offline. Extracted text is saved in this vault.</div>
           </div>
-          <button class="icon-btn" id="ocrCloseBtn" aria-label="Close OCR panel" title="Close">
+          <button class="icon-btn ocr-close-btn" id="ocrCloseBtn" aria-label="Close OCR panel" title="Close">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 6 6 18M6 6l12 12"/></svg>
           </button>
         </div>
+
         <div class="ocr-panel-body">
           <div class="ocr-controls">
-            <div class="ocr-field">
+            <div class="ocr-field ocr-field-lang">
               <label class="field-label" for="ocrLangSelect">Language</label>
               <select id="ocrLangSelect" class="text-input select-input">
                 <option value="eng">English (bundled)</option>
               </select>
             </div>
-            <div class="ocr-field" id="ocrPageRangeField" style="display:none;">
-              <label class="field-label" for="ocrPageStart">Pages</label>
+
+            <div class="ocr-field ocr-field-range" id="ocrPageRangeField" style="display:none;">
+              <label class="field-label" for="ocrPageStart">Page range</label>
               <div class="ocr-page-range">
-                <input id="ocrPageStart" class="text-input" type="number" min="1" value="1" />
-                <span>to</span>
-                <input id="ocrPageEnd" class="text-input" type="number" min="1" value="1" />
+                <input id="ocrPageStart" class="text-input ocr-page-input" type="number" min="1" value="1" inputmode="numeric" />
+                <span class="ocr-range-sep">to</span>
+                <input id="ocrPageEnd" class="text-input ocr-page-input" type="number" min="1" value="1" inputmode="numeric" />
               </div>
             </div>
+
             <div class="ocr-field ocr-field-actions">
-              <button class="pill-btn primary" id="ocrRunBtn">Run OCR</button>
-              <button class="pill-btn" id="ocrCancelBtn" disabled>Cancel</button>
+              <label class="field-label ocr-actions-label" aria-hidden="true">Actions</label>
+              <div class="ocr-actions-row">
+                <button class="pill-btn primary" id="ocrRunBtn">Run OCR</button>
+                <button class="pill-btn" id="ocrCancelBtn" disabled>Cancel</button>
+              </div>
             </div>
           </div>
 
           <div class="ocr-progress-wrap" id="ocrProgressWrap" style="display:none;">
+            <div class="ocr-progress-meta">
+              <span class="ocr-progress-label">Progress</span>
+              <span class="ocr-progress-text" id="ocrProgressText">Preparing…</span>
+            </div>
             <div class="ocr-progress-bar"><div class="ocr-progress-fill" id="ocrProgressFill"></div></div>
-            <div class="ocr-progress-text" id="ocrProgressText">Preparing…</div>
           </div>
 
           <div class="ocr-status" id="ocrStatus"></div>
 
-          <div class="ocr-result-head">
-            <div class="ocr-result-title">Extracted Text</div>
-            <div class="ocr-result-tools">
-              <select id="ocrPageSelect" class="text-input select-input compact-select" title="Show page">
-                <option value="all">All pages</option>
-              </select>
-              <button class="pill-btn" id="ocrCopyBtn">Copy</button>
-              <button class="pill-btn" id="ocrCopyAllBtn">Copy All</button>
-              <button class="pill-btn" id="ocrSaveTxtBtn">Save as .txt</button>
-              <button class="pill-btn danger" id="ocrClearBtn">Clear</button>
+          <div class="ocr-result-block">
+            <div class="ocr-result-head">
+              <div class="ocr-result-title-wrap">
+                <div class="ocr-result-title">Extracted text</div>
+                <div class="ocr-result-sub">Select, copy, or save the recognized text.</div>
+              </div>
+              <div class="ocr-result-tools">
+                <select id="ocrPageSelect" class="text-input select-input compact-select" title="Show page">
+                  <option value="all">All pages</option>
+                </select>
+                <button class="pill-btn" id="ocrCopyBtn">Copy</button>
+                <button class="pill-btn" id="ocrCopyAllBtn">Copy All</button>
+                <button class="pill-btn" id="ocrSaveTxtBtn">Save as .txt</button>
+                <button class="pill-btn danger" id="ocrClearBtn">Clear</button>
+              </div>
             </div>
+            <textarea id="ocrResult" class="ocr-result" spellcheck="false" placeholder="Run OCR to extract text. The result will appear here and can be copied or saved."></textarea>
+            <div class="ocr-hint" id="ocrHint">Tip: For scanned PDFs, OCR reads each page as an image. Larger pages take longer.</div>
           </div>
-          <textarea id="ocrResult" class="ocr-result" spellcheck="false" placeholder="Run OCR to extract text. The result will be selectable and copyable here."></textarea>
-          <div class="ocr-hint" id="ocrHint">Tip: For scanned PDFs, OCR reads each page as an image. Higher resolution gives better results but takes longer.</div>
         </div>
       </div>
 
