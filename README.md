@@ -13,20 +13,25 @@
   - Folders (create, open, move)
   - **Files** — every file imported into VDV storage
   - **Device** — scan a folder you choose, preview supported files, and import them
-  - Recents, Favorites, Search, list/grid view, sorting
+  - Recents, Favorites, Search, list/grid view, sorting and sort direction
+  - Sidebar filters by type, date, tag, owner, location, and favorites, plus a storage summary
+  - Tags, local undo/redo, and a local activity log
 - **View and edit (by file type)**
-  - PDF and images: in-app viewing (plus offline OCR)
-  - Text/Markdown/CSV/JSON and similar: editing, Find & Replace, autosave, Markdown preview/source
+  - PDF: bounded rendering, text selection/search, local highlights/comments/form fields, page tools, and offline OCR
+  - Images: in-app viewing, offline OCR, and local rotate/flip/resize/crop/draw/annotate tools
+  - Text/Markdown/CSV/JSON and similar: editing, Find & Replace, autosave, Markdown preview/source, syntax highlighting, validation, and a rich editor for Markdown/HTML/text/RTF/DOCX/ODT
+  - Practical offline conversion MVP for DOCX/XLSX/PPTX/RTF/ODT/ODS/ODP
   - Everything else: export/download fallback
+- **Local sharing and review** — Web Share/export, local comments and change records, file version snapshots, and activity history. No account, server, or real-time collaboration.
 - **Trash** — restore, permanent delete, and automatic purge after 30 days.
 - **Encrypted Hidden folder** — password-protected area with local AES-GCM encryption (PBKDF2-SHA-256, 250,000 iterations); hidden items are excluded from all normal views and search.
-- **Backup / Restore** — export/import a local `.vault.json` file, including encrypted hidden data, to move your vault between devices manually.
+- **Backup / Restore** — export/import a local `.vault.json` file, including encrypted hidden data, version snapshots, and activity, to move your vault between devices manually.
 - **Export/share** — save files back to your device.
 
 ## Navigation
 
-- **Desktop/tablet:** the sidebar has On My Device, Files, Folders, Recents, Favorites, Hidden, Trash, plus VDV Storage with Backup/Restore.
-- **Phone:** the bottom bar has Device, Files, Favorites, Hidden, and Search.
+- **Desktop/tablet:** the sidebar has On My Device, Files, Folders, Recents, Favorites, Hidden, Trash; a Tools section (New Document, Move, Favorite, Tags, Undo/Redo, Activity Log, sort direction, Empty Trash); Filters; Storage; and VDV Storage with Backup/Restore.
+- **Phone:** the bottom bar has Device, Files, Favorites, Hidden, and Search. It is unchanged; new actions live in the sidebar and in the bottom-corner bubble when a document is open.
 
 **Device** scanning is user-initiated: VDV cannot silently read your whole device. Pick a folder (or files) and VDV lists supported files; nothing is copied into the vault until you choose **Import to Vault**. Folder-picker support varies by browser — iOS Safari typically uses the file-picker fallback.
 
@@ -56,6 +61,8 @@ Host the app over HTTPS (for example, GitHub Pages), then:
 
 After the first online load, the service worker caches the app shell and vendor assets so VDV works offline. Documents always stay in local IndexedDB on that device.
 
+When VDV is updated (currently app-shell cache `vdv-shell-v7`), previously installed iPadOS/home-screen PWAs may keep serving the old cached shell. Reinstall/remove the home-screen app or clear its website data to pick up the new version. Export a backup first if the vault matters.
+
 ## GitHub Pages
 
 1. Push this folder's contents to a GitHub repository (for example, named `VDV`).
@@ -73,11 +80,28 @@ Open **Hidden** from the sidebar (tablet/desktop) or bottom bar (phone). On firs
 - **Change Password** verifies your current password first, then re-encrypts every hidden record and blob with a new salt/key.
 - Deleting inside Hidden is permanent. There is **no password recovery** — keep your password safe.
 
+## Local sharing, versions, and comments
+
+These features are deliberately local-only:
+
+- **Share** uses the device share sheet when available, otherwise it exports the file.
+- **Comments & Changes** are stored on the file record in this browser; they are not sent anywhere.
+- **Version History** keeps up to 20 snapshots per file in IndexedDB. Restoring a version creates a new file; it does not overwrite the original.
+- **Activity Log** records local actions on this device. Hidden files never get plaintext snapshots or drafts.
+
+## PDF and document tools
+
+When a PDF is open, the bottom-corner bubble provides search, copy page text, highlight selection, comments, form fields, reorder/merge/split, annotations, version history, and activity. PDF rendering remains bounded and cancelable so iPadOS does not exhaust canvas memory.
+
+For text-like files, the viewer toolbar adds Rich Edit, Validate, Comments, Versions, and Activity. Rich Edit supports headings, bold/italic/underline, lists, links, tables, images, and code. Validation covers JSON, XML, CSV, JavaScript, and CSS where applicable; JSON/XML/HTML/JS/CSS also get syntax highlighting. Image files get local edit tools and conversion.
+
+Office-format support is a practical offline MVP: VDV can extract readable text for preview and write simple DOCX/XLSX/PPTX/RTF/ODT/ODS/ODP files. It is not a full Office editor.
+
 ## Backup / Restore
 
 Use **Backup** in the VDV Storage card to download a `.vault.json` file; use **Restore** to replace the current vault with one.
 
-- Backups include normal items/files and hidden encrypted records/metadata (hidden data stays encrypted).
+- Backups include normal items/files, hidden encrypted records/metadata (hidden data stays encrypted), version snapshots, and activity.
 - Restore replaces everything in the current vault on this device — make a fresh backup first if needed.
 - Backups are JSON with base64 file data, so large vaults produce large backups.
 

@@ -5,12 +5,14 @@
   // -------------------- Constants --------------------
   const DB_NAME = 'vdv-db';
   const LEGACY_DB_NAME = 'doc-vault-db'; // migrated into VDV on first launch; kept for compatibility
-  const DB_VERSION = 2;
+  const DB_VERSION = 3;
   const STORE_ITEMS = 'items';
   const STORE_FILES = 'files';
   const STORE_HIDDEN_ITEMS = 'hidden_items';
   const STORE_HIDDEN_FILES = 'hidden_files';
   const STORE_HIDDEN_META = 'hidden_meta';
+  const STORE_VERSIONS = 'versions';
+  const STORE_ACTIVITY = 'activity';
   const ROOT_FOLDER_ID = 'root';
   const HIDDEN_ROOT_ID = 'hidden-root';
   const HIDDEN_CONFIG_ID = 'config';
@@ -31,6 +33,8 @@
     currentFolderId: ROOT_FOLDER_ID,
     viewMode: localStorage.getItem('dv_viewMode') || 'list', // list | grid
     sortBy: localStorage.getItem('dv_sortBy') || 'name', // name | date | size | type
+    sortDir: localStorage.getItem('dv_sortDir') || 'asc',
+    filters: { type: 'all', favoritesOnly: false, tag: '', date: 'all', owner: 'all', location: 'all' },
     search: '',
     selecting: false,
     selectedIds: new Set(),
@@ -134,6 +138,23 @@
   const devicePickFilesBtn = $('devicePickFilesBtn');
   const settingsPane = $('settingsPane');
   const sidebarNewFolderBtn = $('sidebarNewFolderBtn');
+  const sidebarNewFileBtn = $('sidebarNewFileBtn');
+  const sidebarMoveBtn = $('sidebarMoveBtn');
+  const sidebarFavoriteBtn = $('sidebarFavoriteBtn');
+  const sidebarTagBtn = $('sidebarTagBtn');
+  const sidebarUndoBtn = $('sidebarUndoBtn');
+  const sidebarRedoBtn = $('sidebarRedoBtn');
+  const sidebarActivityBtn = $('sidebarActivityBtn');
+  const sidebarSortDirBtn = $('sidebarSortDirBtn');
+  const sidebarSortDirLabel = $('sidebarSortDirLabel');
+  const sidebarStorageText = $('sidebarStorageText');
+  const filterType = $('filterType');
+  const filterDate = $('filterDate');
+  const filterTag = $('filterTag');
+  const filterOwner = $('filterOwner');
+  const filterLocation = $('filterLocation');
+  const filterFav = $('filterFav');
+  const clearFiltersBtn = $('clearFiltersBtn');
   const mobileNav = $('mobileNav');
   const contextMenu = $('contextMenu');
   const modalOverlay = $('modalOverlay');
@@ -233,6 +254,11 @@
     const ext = getExt(item.name);
     const mime = (item.mime || '').toLowerCase();
     return mime === 'application/pdf' || PDF_EXTS.has(ext);
+  }
+  function isOfficeLike(item) {
+    if (!item || item.kind !== 'file') return false;
+    const ext = getExt(item.name);
+    return ['docx','odt','rtf','xlsx','ods','pptx','odp'].includes(ext);
   }
   function isMarkdownFile(item) {
     if (!item || item.kind !== 'file') return false;
@@ -670,6 +696,16 @@
     if (!db.objectStoreNames.contains(STORE_HIDDEN_META)) {
       db.createObjectStore(STORE_HIDDEN_META, { keyPath: 'id' });
     }
+    if (!db.objectStoreNames.contains(STORE_VERSIONS)) {
+      const versions = db.createObjectStore(STORE_VERSIONS, { keyPath: 'id' });
+      versions.createIndex('fileId', 'fileId', { unique: false });
+      versions.createIndex('createdAt', 'createdAt', { unique: false });
+    }
+    if (!db.objectStoreNames.contains(STORE_ACTIVITY)) {
+      const activity = db.createObjectStore(STORE_ACTIVITY, { keyPath: 'id' });
+      activity.createIndex('createdAt', 'createdAt', { unique: false });
+      activity.createIndex('fileId', 'fileId', { unique: false });
+    }
   }
 
   function openNamedDB(name) {
@@ -938,47 +974,47 @@
     };
   }
 
+  const ALL_BACKUP_STORES = [STORE_ITEMS, STORE_FILES, STORE_HIDDEN_ITEMS, STORE_HIDDEN_FILES, STORE_HIDDEN_META, STORE_VERSIONS, STORE_ACTIVITY];
+
   async function readAllRawRecords() {
     const db = await openDB();
-    const tx = db.transaction([STORE_ITEMS, STORE_FILES, STORE_HIDDEN_ITEMS, STORE_HIDDEN_FILES, STORE_HIDDEN_META], 'readonly');
-    const [items, files, hiddenItems, hiddenFiles, hiddenMeta] = await Promise.all([
+    const tx = db.transaction(ALL_BACKUP_STORES, 'readonly');
+    const [items, files, hiddenItems, hiddenFiles, hiddenMeta, versions, activity] = await Promise.all([
       reqToPromise(tx.objectStore(STORE_ITEMS).getAll()),
       reqToPromise(tx.objectStore(STORE_FILES).getAll()),
       reqToPromise(tx.objectStore(STORE_HIDDEN_ITEMS).getAll()),
       reqToPromise(tx.objectStore(STORE_HIDDEN_FILES).getAll()),
       reqToPromise(tx.objectStore(STORE_HIDDEN_META).getAll()),
+      reqToPromise(tx.objectStore(STORE_VERSIONS).getAll()),
+      reqToPromise(tx.objectStore(STORE_ACTIVITY).getAll()),
     ]);
     await txDone(tx);
-    return { items: items || [], files: files || [], hiddenItems: hiddenItems || [], hiddenFiles: hiddenFiles || [], hiddenMeta: hiddenMeta || [] };
+    return {
+      items: items || [], files: files || [], hiddenItems: hiddenItems || [],
+      hiddenFiles: hiddenFiles || [], hiddenMeta: hiddenMeta || [],
+      versions: versions || [], activity: activity || [],
+    };
   }
 
   async function clearAllStores() {
     const db = await openDB();
-    const tx = db.transaction([STORE_ITEMS, STORE_FILES, STORE_HIDDEN_ITEMS, STORE_HIDDEN_FILES, STORE_HIDDEN_META], 'readwrite');
-    tx.objectStore(STORE_ITEMS).clear();
-    tx.objectStore(STORE_FILES).clear();
-    tx.objectStore(STORE_HIDDEN_ITEMS).clear();
-    tx.objectStore(STORE_HIDDEN_FILES).clear();
-    tx.objectStore(STORE_HIDDEN_META).clear();
+    const tx = db.transaction(ALL_BACKUP_STORES, 'readwrite');
+    for (const name of ALL_BACKUP_STORES) tx.objectStore(name).clear();
     await txDone(tx);
   }
 
   async function restoreAllRawRecords(data) {
     const db = await openDB();
-    const tx = db.transaction([STORE_ITEMS, STORE_FILES, STORE_HIDDEN_ITEMS, STORE_HIDDEN_FILES, STORE_HIDDEN_META], 'readwrite');
-    const stores = {
-      [STORE_ITEMS]: tx.objectStore(STORE_ITEMS),
-      [STORE_FILES]: tx.objectStore(STORE_FILES),
-      [STORE_HIDDEN_ITEMS]: tx.objectStore(STORE_HIDDEN_ITEMS),
-      [STORE_HIDDEN_FILES]: tx.objectStore(STORE_HIDDEN_FILES),
-      [STORE_HIDDEN_META]: tx.objectStore(STORE_HIDDEN_META),
-    };
+    const tx = db.transaction(ALL_BACKUP_STORES, 'readwrite');
+    const stores = Object.fromEntries(ALL_BACKUP_STORES.map(name => [name, tx.objectStore(name)]));
     for (const s of Object.values(stores)) s.clear();
     for (const it of data.items || []) stores[STORE_ITEMS].put(it);
     for (const rec of data.files || []) stores[STORE_FILES].put(rec);
     for (const it of data.hiddenItems || []) stores[STORE_HIDDEN_ITEMS].put(it);
     for (const rec of data.hiddenFiles || []) stores[STORE_HIDDEN_FILES].put(rec);
     for (const rec of data.hiddenMeta || []) stores[STORE_HIDDEN_META].put(rec);
+    for (const rec of data.versions || []) stores[STORE_VERSIONS].put(rec);
+    for (const rec of data.activity || []) stores[STORE_ACTIVITY].put(rec);
     await txDone(tx);
   }
 
@@ -994,6 +1030,10 @@
       // hidden files are encrypted envelopes {id, v, iv, data, mime, size}
       hiddenFiles.push({ ...rec });
     }
+    const versions = [];
+    for (const rec of raw.versions) {
+      versions.push({ ...rec, blob: undefined, blobBase64: rec.blob ? await blobToBase64(rec.blob) : '' });
+    }
     const payload = {
       format: 'vdv-backup',
       version: 1,
@@ -1005,6 +1045,8 @@
         hiddenItems: raw.hiddenItems,
         hiddenFiles,
         hiddenMeta: raw.hiddenMeta,
+        versions,
+        activity: raw.activity,
       }
     };
     const json = JSON.stringify(payload);
@@ -1021,6 +1063,9 @@
     for (const k of ['items','files','hiddenItems','hiddenFiles','hiddenMeta']) {
       if (!Array.isArray(d[k])) throw new Error(`Backup is missing ${k}.`);
     }
+    // Versions/activity were added later; older backups remain valid.
+    if (d.versions !== undefined && !Array.isArray(d.versions)) throw new Error('Backup has invalid versions.');
+    if (d.activity !== undefined && !Array.isArray(d.activity)) throw new Error('Backup has invalid activity.');
     return d;
   }
 
@@ -1041,8 +1086,14 @@
     const hiddenItems = d.hiddenItems.filter(r => r && r.id && r.data && r.iv).map(r => ({ ...r }));
     const hiddenMeta = d.hiddenMeta.filter(r => r && r.id);
     const items = d.items.filter(r => r && r.id && (r.kind === 'file' || r.kind === 'folder'));
+    const versions = (d.versions || []).filter(r => r && r.id && r.fileId).map(r => ({
+      ...r,
+      blob: base64ToBlob(r.blobBase64 || '', r.mime || 'application/octet-stream'),
+      blobBase64: undefined,
+    }));
+    const activity = (d.activity || []).filter(r => r && r.id);
 
-    await restoreAllRawRecords({ items, files, hiddenItems, hiddenFiles, hiddenMeta });
+    await restoreAllRawRecords({ items, files, hiddenItems, hiddenFiles, hiddenMeta, versions, activity });
 
     // Reset in-memory/UI state
     try { actuallyCloseViewer(); } catch {}
@@ -1192,6 +1243,76 @@
     return hay.includes(q);
   }
 
+  function matchesFilters(item) {
+    const f = state.filters || {};
+    if (f.favoritesOnly && !item.favorite) return false;
+    if (f.tag) {
+      const want = String(f.tag).toLowerCase();
+      const tags = Array.isArray(item.tags) ? item.tags.map(t => String(t).toLowerCase()) : [];
+      if (!tags.includes(want)) return false;
+    }
+    if (f.type && f.type !== 'all') {
+      const k = item.kind === 'folder' ? 'folder' : fileKind(item);
+      if (f.type === 'file') { if (item.kind !== 'file') return false; }
+      else if (f.type === 'other') { if (item.kind !== 'file' || ['pdf','image','text'].includes(k)) return false; }
+      else if (f.type === 'folder') { if (item.kind !== 'folder') return false; }
+      else { if (k !== f.type) return false; }
+    }
+    if (f.date && f.date !== 'all') {
+      const ts = item.updatedAt || item.createdAt || 0;
+      const age = Date.now() - ts;
+      const day = 24 * 60 * 60 * 1000;
+      const maxAge = f.date === 'today' ? day : f.date === '7d' ? 7 * day : f.date === '30d' ? 30 * day : f.date === '365d' ? 365 * day : Infinity;
+      if (age > maxAge) return false;
+    }
+    if (f.owner && f.owner === 'local') {
+      if (item.hidden && !state.hidden.unlocked) return false;
+    }
+    if (f.location && f.location !== 'all') {
+      const base = (state.location === 'hidden' && state.hidden.unlocked) ? state.hidden.currentFolderId : activeFolderId();
+      if (f.location === 'current' && item.parentId !== base) return false;
+      if (f.location === 'subfolders' && item.parentId !== base && !isDescendantOf(item.parentId, base)) return false;
+    }
+    return true;
+  }
+
+  function hasActiveFilters() {
+    const f = state.filters || {};
+    return !!((f.type && f.type !== 'all') || f.favoritesOnly || f.tag || (f.date && f.date !== 'all') || (f.owner && f.owner !== 'all') || (f.location && f.location !== 'all'));
+  }
+
+  function resetFilters() {
+    state.filters = { type: 'all', favoritesOnly: false, tag: '', date: 'all', owner: 'all', location: 'all' };
+  }
+
+  function syncFilterControls() {
+    if (filterType) filterType.value = state.filters?.type || 'all';
+    if (filterDate) filterDate.value = state.filters?.date || 'all';
+    if (filterTag && document.activeElement !== filterTag) filterTag.value = state.filters?.tag || '';
+    if (filterOwner) filterOwner.value = state.filters?.owner || 'all';
+    if (filterLocation) filterLocation.value = state.filters?.location || 'all';
+    if (filterFav) filterFav.checked = !!state.filters?.favoritesOnly;
+  }
+
+  async function refreshStorageInfo() {
+    if (!sidebarStorageText) return;
+    try {
+      const items = allItems().filter(i => !i.trashed);
+      const hiddenCount = allItems().filter(i => i.hidden && !i.trashed).length;
+      const fileCount = items.filter(i => i.kind === 'file' && !i.hidden).length;
+      const folderCount = items.filter(i => i.kind === 'folder' && !i.hidden).length;
+      const totalBytes = items.filter(i => i.kind === 'file').reduce((s, i) => s + (Number(i.size) || 0), 0);
+      let quotaLine = '';
+      if (navigator.storage && navigator.storage.estimate) {
+        const est = await navigator.storage.estimate();
+        if (est && est.quota) quotaLine = `\nBrowser: ${formatBytes(est.usage || 0)} / ${formatBytes(est.quota)}`;
+      }
+      sidebarStorageText.textContent = `Files: ${fileCount} • Folders: ${folderCount}\nHidden: ${hiddenCount}\nVault size: ${formatBytes(totalBytes)}${quotaLine}`;
+    } catch (err) {
+      sidebarStorageText.textContent = 'Storage info unavailable';
+    }
+  }
+
   async function ensureRootExists() {
     // Root is virtual; nothing to store. Ensure no orphaned parent references break UI.
     // If an item's parent is missing (and not root), lift it to root.
@@ -1268,6 +1389,7 @@
         };
         await dbPutItem(item);
         state.itemsById.set(item.id, item);
+        try { logActivity('import', item.id, item.name || ''); } catch {}
         added++;
       } catch (err) {
         console.error('Import failed for file', file?.name, err);
@@ -1276,6 +1398,82 @@
     }
     if (added) setVdvStage(null);
     return { added, failed };
+  }
+
+  async function createTextFile(parentId, suggestedName = 'New Text File.txt', mime = 'text/plain', initial = '') {
+    const name = uniqueName(parentId, suggestedName, 'file');
+    const blob = new Blob([initial], { type: mime });
+    const id = uid();
+    const blobId = 'blob_' + id;
+    const hidden = isHiddenId(parentId);
+    await dbPutBlob(blobId, blob, { mime: 'text/plain', size: 0 }, hidden);
+    const item = {
+      id,
+      kind: 'file',
+      name,
+      parentId,
+      hidden,
+      size: 0,
+      mime,
+      blobId,
+      createdAt: now(),
+      updatedAt: now(),
+      openedAt: null,
+      trashed: false,
+      deletedAt: null,
+      originalParentId: null,
+      favorite: false,
+      tags: [],
+    };
+    await dbPutItem(item);
+    state.itemsById.set(item.id, item);
+    logActivity('create', item.id, item.name);
+    return item;
+  }
+
+  function promptNewDocument() {
+    const templates = [
+      { ext: 'txt', label: 'Plain Text (.txt)', mime: 'text/plain', initial: '' },
+      { ext: 'md', label: 'Markdown (.md)', mime: 'text/markdown', initial: '# New Document\n\nStart writing here.\n' },
+      { ext: 'html', label: 'Rich HTML (.html)', mime: 'text/html', initial: '<!doctype html><meta charset="utf-8"><body><h1>New Document</h1><p>Start writing here.</p></body>' },
+      { ext: 'json', label: 'JSON (.json)', mime: 'application/json', initial: '{\n  "key": "value"\n}\n' },
+      { ext: 'csv', label: 'Spreadsheet CSV (.csv)', mime: 'text/csv', initial: 'Column A,Column B\n,\n' },
+      { ext: 'xml', label: 'XML (.xml)', mime: 'application/xml', initial: '<?xml version="1.0" encoding="UTF-8"?>\n<root>\n</root>\n' },
+      { ext: 'rtf', label: 'Rich Text (.rtf)', mime: 'application/rtf', initial: '{\\rtf1\\ansi\\deff0 New Document}' },
+      { ext: 'docx', label: 'Word Document (.docx)', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', initial: 'New Document' },
+      { ext: 'odt', label: 'OpenDocument Text (.odt)', mime: 'application/vnd.oasis.opendocument.text', initial: 'New Document' },
+    ];
+    showModal({
+      title: 'New Document',
+      bodyHtml: `<p class="modal-message">Create a blank document in this folder. All files stay local on this device.</p><label class="field-label" for="newDocType">Template</label><select id="newDocType" class="text-input">${templates.map((t, i) => `<option value="${i}">${escapeHtml(t.label)}</option>`).join('')}</select><label class="field-label" for="newDocName" style="margin-top:10px;">Name</label><input id="newDocName" class="text-input" type="text" value="Untitled" />`,
+      actions: [
+        { label: 'Cancel', onClick: () => true },
+        { label: 'Create', primary: true, onClick: async () => {
+          const t = templates[Number(document.getElementById('newDocType').value)];
+          const rawName = document.getElementById('newDocName').value.trim() || 'Untitled';
+          const name = rawName.toLowerCase().endsWith('.' + t.ext) ? rawName : rawName + '.' + t.ext;
+          let blob;
+          if (t.ext === 'docx') blob = buildDocx(t.initial);
+          else if (t.ext === 'odt') blob = buildOdt(t.initial);
+          else blob = new Blob([t.initial], { type: t.mime });
+          const parent = activeFolderId();
+          const id = uid(); const blobId = 'blob_' + id;
+          await dbPutBlob(blobId, blob, { mime: t.mime, size: blob.size }, isHiddenId(parent));
+          const item = {
+            id, kind: 'file', name: uniqueName(parent, name, 'file'), parentId: parent,
+            hidden: isHiddenId(parent), size: blob.size, mime: t.mime, blobId,
+            createdAt: now(), updatedAt: now(), openedAt: null, trashed: false,
+            deletedAt: null, originalParentId: null, favorite: false, tags: []
+          };
+          await dbPutItem(item);
+          state.itemsById.set(id, item);
+          logActivity('create', id, item.name);
+          render();
+          openViewer(id, { autoEdit: isEditableTextFile(item) });
+          return true;
+        }}
+      ]
+    });
   }
 
   function guessMimeFromName(name) {
@@ -1331,6 +1529,12 @@
     const deduped = [];
     for (const it of toUpdate) { if (!seen.has(it.id)) { seen.add(it.id); deduped.push(it); } }
     await dbPutItems(deduped);
+    if (deduped.length) {
+      const before = deduped.map(it => ({ id: it.id, trashed: false, deletedAt: null, originalParentId: null, updatedAt: it.updatedAt }));
+      pushHistory('Move to Trash',
+        async () => { for (const b of before) { const it = getItem(b.id); if (it) { it.trashed = false; it.deletedAt = null; it.originalParentId = null; } } await dbPutItems(before.map(b => getItem(b.id)).filter(Boolean)); render(); },
+        async () => { const t2 = now(); for (const b of before) { const it = getItem(b.id); if (it) { it.trashed = true; it.deletedAt = t2; it.originalParentId = it.parentId; } } await dbPutItems(before.map(b => getItem(b.id)).filter(Boolean)); render(); });
+    }
     return deduped.length;
   }
 
@@ -1443,6 +1647,7 @@
     const item = getItem(itemId);
     if (!item || item.kind !== 'file') throw new Error('File not found');
     const blobId = item.blobId || ('blob_' + item.id);
+    try { await createVersionSnapshot(item, 'Before edit'); } catch {}
     await dbPutBlob(blobId, newBlob, { mime: newBlob.type || item.mime || '', size: newBlob.size || 0 }, isHiddenItem(item));
     item.blobId = blobId;
     item.size = newBlob.size || 0;
@@ -1451,6 +1656,183 @@
     item.updatedAt = now();
     await dbPutItem(item);
     return item;
+  }
+
+  async function moveItemsToFolder(ids, targetFolderId) {
+    const target = getItem(targetFolderId);
+    if (!target || target.kind !== 'folder') throw new Error('Target folder not found');
+    if (target.trashed) throw new Error('Cannot move into Trash');
+    const t = now();
+    const toUpdate = [];
+    for (const rawId of ids || []) {
+      const item = getItem(rawId);
+      if (!item || item.trashed) continue;
+      if (item.id === targetFolderId) continue;
+      if (item.kind === 'folder' && (targetFolderId === item.id || isDescendantOf(targetFolderId, item.id))) continue;
+      if (!!item.hidden !== !!target.hidden) continue; // keep hidden/vault separate
+      if (item.parentId === targetFolderId) continue;
+      item.parentId = targetFolderId;
+      item.name = uniqueName(targetFolderId, item.name, item.kind, item.id);
+      item.updatedAt = t;
+      item.originalParentId = null;
+      toUpdate.push(item);
+    }
+    await dbPutItems(toUpdate);
+    return toUpdate.length;
+  }
+
+  function getMovableFolderOptions(excludeIds = []) {
+    const exclude = new Set(excludeIds);
+    const items = allItems().filter(it => it.kind === 'folder' && !it.trashed);
+    // exclude descendants of moved folders
+    for (const id of Array.from(exclude)) {
+      const it = getItem(id);
+      if (it && it.kind === 'folder') {
+        for (const d of descendantsOf(id)) exclude.add(d.id);
+      }
+    }
+    return items.filter(it => !exclude.has(it.id));
+  }
+
+  function folderPathLabel(folderId) {
+    if (folderId === ROOT_FOLDER_ID) return 'On My Device';
+    if (folderId === HIDDEN_ROOT_ID) return 'Hidden';
+    const parts = [];
+    let cur = getItem(folderId);
+    const guard = new Set();
+    while (cur && !guard.has(cur.id)) {
+      guard.add(cur.id);
+      parts.unshift(cur.name);
+      if (cur.parentId === ROOT_FOLDER_ID || cur.parentId === HIDDEN_ROOT_ID) break;
+      cur = getItem(cur.parentId);
+    }
+    return parts.join(' / ') || 'Folder';
+  }
+
+  function promptMoveItems(ids) {
+    const movable = (ids || []).map(id => getItem(id)).filter(Boolean).filter(it => !it.trashed);
+    if (!movable.length) { toast('No items to move'); return; }
+    const hidden = !!movable[0].hidden;
+    if (movable.some(it => !!it.hidden !== hidden)) { toast('Move hidden and regular items separately'); return; }
+    const rootId = hidden ? HIDDEN_ROOT_ID : ROOT_FOLDER_ID;
+    const options = getMovableFolderOptions(movable.map(i => i.id)).filter(f => !!f.hidden === hidden);
+    const optsHtml = [`<option value="${escapeHtml(rootId)}">${hidden ? 'Hidden (root)' : 'On My Device (root)'}</option>`]
+      .concat(options.map(f => `<option value="${escapeHtml(f.id)}">${escapeHtml(folderPathLabel(f.id))}</option>`))
+      .join('');
+    showModal({
+      title: 'Move to Folder',
+      bodyHtml: `
+        <p class="modal-message">Choose a destination folder for ${movable.length} item${movable.length === 1 ? '' : 's'}.</p>
+        <label class="field-label" for="moveTargetSelect">Destination</label>
+        <select id="moveTargetSelect" class="text-input" style="padding:0 10px;">${optsHtml}</select>
+      `,
+      actions: [
+        { label: 'Cancel', onClick: () => true },
+        { label: 'Move', primary: true, onClick: async () => {
+          const targetId = document.getElementById('moveTargetSelect').value;
+          const ids = movable.map(i => i.id);
+          const before = ids.map(id => ({ id, parentId: getItem(id).parentId, name: getItem(id).name, updatedAt: getItem(id).updatedAt }));
+          const moved = await moveItemsToFolder(ids, targetId);
+          if (moved) {
+            pushHistory('Move items',
+              async () => { for (const b of before) { const it = getItem(b.id); if (it) { it.parentId = b.parentId; it.name = b.name; it.updatedAt = now(); } } await dbPutItems(before.map(b => getItem(b.id)).filter(Boolean)); state.selectedIds.clear(); render(); },
+              async () => { await moveItemsToFolder(ids, targetId); state.selectedIds.clear(); render(); });
+          }
+          state.selectedIds.clear();
+          state.selecting = false;
+          render();
+          toast(moved ? `Moved ${moved} item${moved === 1 ? '' : 's'}` : 'Nothing moved');
+          refreshStorageInfo();
+          return true;
+        }}
+      ]
+    });
+  }
+
+  function selectedItemIds() {
+    return state.selectedIds.size ? Array.from(state.selectedIds)
+      : (state.currentItems.length === 1 ? [state.currentItems[0].id] : []);
+  }
+  async function bulkFavoriteItems(ids) {
+    if (!ids.length) { toast('Select items first'); return; }
+    const before = ids.map(id => ({ id, favorite: !!getItem(id)?.favorite }));
+    const allFav = before.length > 0 && before.every(b => b.favorite);
+    const nextFav = !allFav;
+    await dbPutItems(before.map(b => {
+      const it = getItem(b.id);
+      if (!it) return null;
+      it.favorite = nextFav;
+      it.updatedAt = now();
+      return it;
+    }).filter(Boolean));
+    pushHistory(allFav ? 'Unfavorite items' : 'Favorite items',
+      async () => { await dbPutItems(before.map(b => { const it = getItem(b.id); if (it) { it.favorite = b.favorite; it.updatedAt = now(); } return it; }).filter(Boolean)); render(); },
+      async () => { await dbPutItems(before.map(b => { const it = getItem(b.id); if (it) { it.favorite = nextFav; it.updatedAt = now(); } return it; }).filter(Boolean)); render(); });
+    render();
+    toast(allFav ? 'Removed from Favorites' : 'Added to Favorites');
+  }
+  function bulkTagItems(ids) {
+    if (!ids.length) { toast('Select items first'); return; }
+    const currentTags = ids.map(id => getItem(id)).filter(Boolean).flatMap(it => Array.isArray(it.tags) ? it.tags : []);
+    showModal({
+      title: 'Add Tags',
+      bodyHtml: `
+        <p class="modal-message">Add or replace tags for ${ids.length} selected item${ids.length === 1 ? '' : 's'}.</p>
+        <label class="field-label" for="bulkTagsInput">Tags (comma separated)</label>
+        <input id="bulkTagsInput" class="text-input" type="text" value="${escapeHtml(tagsToString(currentTags))}" placeholder="work, important" />
+        <div class="settings-actions" style="margin-top:12px;">
+          <button class="pill-btn" id="bulkTagsAddMode" type="button">Add to existing</button>
+          <button class="pill-btn" id="bulkTagsReplaceMode" type="button">Replace all</button>
+        </div>
+      `,
+      actions: [
+        { label: 'Cancel', onClick: () => true },
+        { label: 'Apply', primary: true, onClick: async () => {
+          const raw = document.getElementById('bulkTagsInput').value || '';
+          const tags = normalizeTags(raw);
+          const replace = document.getElementById('bulkTagsReplaceMode').classList.contains('active');
+          const before = ids.map(id => ({ id, tags: (getItem(id)?.tags || []).slice() }));
+          const after = [];
+          for (const b of before) {
+            const it = getItem(b.id);
+            if (!it) continue;
+            it.tags = replace ? tags.slice() : normalizeTags([...(Array.isArray(it.tags) ? it.tags : []), ...tags]);
+            it.updatedAt = now();
+            after.push({ id: b.id, tags: it.tags.slice() });
+          }
+          await dbPutItems(after.map(a => getItem(a.id)).filter(Boolean));
+          pushHistory('Edit tags',
+            async () => { await dbPutItems(before.map(b => { const it = getItem(b.id); if (it) { it.tags = b.tags.slice(); it.updatedAt = now(); } return it; }).filter(Boolean)); render(); },
+            async () => { await dbPutItems(after.map(a => { const it = getItem(a.id); if (it) { it.tags = a.tags.slice(); it.updatedAt = now(); } return it; }).filter(Boolean)); render(); });
+          render();
+          toast(`Tags updated for ${after.length} item${after.length === 1 ? '' : 's'}`);
+          return true;
+        }}
+      ]
+    });
+    const addMode = document.getElementById('bulkTagsAddMode');
+    const replaceMode = document.getElementById('bulkTagsReplaceMode');
+    let mode = 'add';
+    const syncMode = () => {
+      addMode.classList.toggle('active', mode === 'add');
+      replaceMode.classList.toggle('active', mode === 'replace');
+    };
+    addMode.addEventListener('click', () => { mode = 'add'; syncMode(); });
+    replaceMode.addEventListener('click', () => { mode = 'replace'; syncMode(); });
+    syncMode();
+  }
+  async function shareItem(item) {
+    if (!item || item.kind !== 'file') { toast('Only files can be shared'); return; }
+    const blob = await dbGetBlob(item.blobId);
+    if (!blob) throw new Error('File data is missing');
+    const file = new File([blob], item.name || 'file', { type: item.mime || blob.type || 'application/octet-stream' });
+    if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
+      await navigator.share({ files: [file], title: item.name });
+      toast('Share sheet opened');
+      return;
+    }
+    await exportItem(item.id);
+    toast('Sharing not available here; file exported instead');
   }
   // -------------------- Navigation / layout --------------------
   function detectLayout() {
@@ -1659,27 +2041,31 @@
         const parent = getItem(it.parentId);
         return !parent || !parent.trashed;
       });
-      if (q) items = items.filter(it => it.name.toLowerCase().includes(q));
+      if (q) items = items.filter(it => matchesSearch(it, q) || (it.name || '').toLowerCase().includes(q));
     } else if (state.location === 'recents') {
       items = allItems().filter(it => !it.hidden && !it.trashed && it.kind === 'file' && it.openedAt);
       if (q) items = items.filter(it => matchesSearch(it, q));
+      items = items.filter(matchesFilters);
       items.sort((a,b) => (b.openedAt || 0) - (a.openedAt || 0));
       return items.slice(0, 100);
     } else if (state.location === 'folders') {
       items = allItems().filter(it => !it.hidden && !it.trashed && it.kind === 'folder');
-      if (q) items = items.filter(it => (it.name || '').toLowerCase().includes(q));
-      items.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+      if (q) items = items.filter(it => matchesSearch(it, q) || (it.name || '').toLowerCase().includes(q));
+      items = items.filter(matchesFilters);
+      items.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }) * (state.sortDir === 'desc' ? -1 : 1));
       return items;
     } else if (state.location === 'favorites') {
       items = allItems().filter(it => !it.hidden && !it.trashed && it.favorite);
       if (q) items = items.filter(it => matchesSearch(it, q));
+      items = items.filter(matchesFilters);
     } else if (state.location === 'files') {
       items = allItems().filter(it => !it.hidden && !it.trashed && it.kind === 'file');
       if (q) items = items.filter(it => matchesSearch(it, q));
+      items = items.filter(matchesFilters);
     } else if (state.location === 'device') {
       items = (state.device.entries || []).slice();
       if (q) items = items.filter(it => (it.name || '').toLowerCase().includes(q) || (it.relPath || '').toLowerCase().includes(q));
-      items.sort((a,b) => (a.relPath || a.name || '').localeCompare(b.relPath || b.name || '', undefined, { numeric: true, sensitivity: 'base' }));
+      items.sort((a,b) => (a.relPath || a.name || '').localeCompare(b.relPath || b.name || '', undefined, { numeric: true, sensitivity: 'base' }) * (state.sortDir === 'desc' ? -1 : 1));
       return items;
     } else {
       items = allItems().filter(it => !it.hidden && !it.trashed && it.parentId === state.currentFolderId);
@@ -1687,6 +2073,7 @@
         items = allItems().filter(it => !it.hidden && !it.trashed && isWithinFolder(it, state.currentFolderId));
         items = items.filter(it => matchesSearch(it, q));
       }
+      items = items.filter(matchesFilters);
     }
 
     sortItems(items);
@@ -1711,13 +2098,17 @@
 
   function sortItems(items) {
     const sortBy = state.sortBy;
+    const dir = state.sortDir === 'desc' ? -1 : 1;
     items.sort((a, b) => {
       // Folders first in normal views
       if (a.kind !== b.kind) return a.kind === 'folder' ? -1 : 1;
-      if (sortBy === 'date') return (b.updatedAt || 0) - (a.updatedAt || 0) || a.name.localeCompare(b.name);
-      if (sortBy === 'size') return (b.size || 0) - (a.size || 0) || a.name.localeCompare(b.name);
-      if (sortBy === 'type') return displayTypeLabel(a).localeCompare(displayTypeLabel(b)) || a.name.localeCompare(b.name);
-      return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+      let cmp = 0;
+      if (sortBy === 'date') cmp = ((a.updatedAt || 0) - (b.updatedAt || 0));
+      else if (sortBy === 'size') cmp = ((a.size || 0) - (b.size || 0));
+      else if (sortBy === 'type') cmp = displayTypeLabel(a).localeCompare(displayTypeLabel(b));
+      else cmp = a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+      if (cmp === 0) cmp = a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+      return cmp * dir;
     });
   }
   // -------------------- Rendering --------------------
@@ -1728,6 +2119,7 @@
     renderSelectionBar();
     renderItems();
     renderEmptyState();
+    refreshStorageInfo();
   }
 
   function canCreateFolderHere() {
@@ -1810,6 +2202,16 @@
       emptyTrashBtn.style.display = state.location === 'trash' ? 'inline-flex' : 'none';
       emptyTrashBtn.disabled = !hasTrash;
     }
+    if (sidebarSortDirLabel) sidebarSortDirLabel.textContent = `Sort: ${state.sortDir === 'desc' ? 'Descending' : 'Ascending'}`;
+    const breadcrumb = $('sidebarBreadcrumb');
+    if (breadcrumb) {
+      if (state.location === 'hidden') {
+        breadcrumb.textContent = state.hidden.unlocked ? folderPathLabel(state.hidden.currentFolderId) : 'Hidden (locked)';
+      } else {
+        breadcrumb.textContent = folderPathLabel(activeFolderId());
+      }
+    }
+    syncFilterControls();
   }
 
 
@@ -2083,6 +2485,8 @@
       } else {
         items.push({ label: 'Open', action: () => openViewer(item.id) });
         items.push({ label: 'Export / Save to Device', action: () => exportItem(item.id) });
+        items.push({ label: 'Convert…', action: () => convertAndSaveItem(item.id) });
+        items.push({ label: 'Share', action: () => shareItem(item) });
         if (isImageLike(item) || isPdfLike(item)) {
           items.push({ label: item.ocrText ? 'View OCR Text' : 'Run OCR', action: () => openViewer(item.id, { openOcr: true }) });
         }
@@ -2090,6 +2494,12 @@
       items.push({ sep: true });
       items.push({ label: item.favorite ? 'Remove from Favorites' : 'Add to Favorites', action: () => toggleFavorite(item.id) });
       items.push({ label: 'Tags…', action: () => promptTags(item) });
+      items.push({ label: 'Move to Folder', action: () => promptMoveItems([item.id]) });
+      if (item.kind === 'file') {
+        items.push({ label: 'Version History', action: () => openVersionHistory(item.id) });
+        items.push({ label: 'Activity', action: () => openActivityLog(item.id) });
+        items.push({ label: 'Comments & Changes', action: () => openCommentsPanel(item.id) });
+      }
       items.push({ sep: true });
       items.push({ label: 'Rename', action: () => promptRename(item) });
       if (item.kind === 'file') items.push({ label: 'Duplicate', action: () => doDuplicate(item.id) });
@@ -2254,7 +2664,14 @@
   }
 
   // -------------------- Modals --------------------
+  let modalCleanups = [];
+  function runModalCleanups() {
+    const cleanups = modalCleanups;
+    modalCleanups = [];
+    for (const cleanup of cleanups) { try { cleanup(); } catch {} }
+  }
   function showModal({ title, bodyHtml, actions }) {
+    runModalCleanups();
     modalTitle.textContent = title || '';
     modalBody.innerHTML = bodyHtml || '';
     modalActions.innerHTML = '';
@@ -2276,6 +2693,7 @@
     if (input) { input.focus(); input.select?.(); }
   }
   function hideModal() {
+    runModalCleanups();
     modalOverlay.style.display = 'none';
     modalTitle.textContent = '';
     modalBody.innerHTML = '';
@@ -2290,6 +2708,497 @@
       modalBody.appendChild(el);
     }
     el.textContent = msg || '';
+  }
+
+  function dbGetAllVersions() {
+    return openDB().then(db => {
+      const tx = db.transaction(STORE_VERSIONS, 'readonly');
+      return reqToPromise(tx.objectStore(STORE_VERSIONS).getAll()).then(v => { try { txDone(tx); } catch {} return v || []; });
+    });
+  }
+  function dbPutVersion(rec) {
+    return openDB().then(db => {
+      const tx = db.transaction(STORE_VERSIONS, 'readwrite');
+      tx.objectStore(STORE_VERSIONS).put(rec);
+      return txDone(tx);
+    });
+  }
+  function dbDeleteVersion(id) {
+    return openDB().then(db => {
+      const tx = db.transaction(STORE_VERSIONS, 'readwrite');
+      tx.objectStore(STORE_VERSIONS).delete(id);
+      return txDone(tx);
+    });
+  }
+  function dbGetAllActivity() {
+    return openDB().then(db => {
+      const tx = db.transaction(STORE_ACTIVITY, 'readonly');
+      return reqToPromise(tx.objectStore(STORE_ACTIVITY).getAll()).then(v => { try { txDone(tx); } catch {} return v || []; });
+    });
+  }
+  function dbPutActivity(rec) {
+    return openDB().then(db => {
+      const tx = db.transaction(STORE_ACTIVITY, 'readwrite');
+      tx.objectStore(STORE_ACTIVITY).put(rec);
+      return txDone(tx);
+    });
+  }
+  function logActivity(action, fileId = null, detail = '') {
+    try { dbPutActivity({ id: uid(), action, fileId, detail, createdAt: now() }).catch(() => {}); } catch {}
+  }
+
+  async function createVersionSnapshot(item, note = 'Auto') {
+    // Hidden files are stored encrypted; never write their plaintext into the versions store.
+    if (!item || item.kind !== 'file' || !item.blobId || isHiddenItem(item)) return null;
+    const versions = await dbGetAllVersions();
+    const fileVersions = versions.filter(v => v.fileId === item.id);
+    fileVersions.sort((a,b) => (b.createdAt || 0) - (a.createdAt || 0));
+    if (fileVersions.length >= 20) await dbDeleteVersion(fileVersions[fileVersions.length - 1].id);
+    const blob = await dbGetBlob(item.blobId);
+    if (!blob) return null;
+    const rec = {
+      id: uid(),
+      fileId: item.id,
+      name: item.name,
+      blob,
+      mime: item.mime || blob.type || '',
+      size: blob.size || item.size || 0,
+      note,
+      createdAt: now(),
+    };
+    await dbPutVersion(rec);
+    logActivity('version', item.id, note);
+    return rec;
+  }
+
+  async function openVersionHistory(fileId) {
+    const item = getItem(fileId);
+    if (!item) return;
+    const versions = (await dbGetAllVersions()).filter(v => v.fileId === fileId).sort((a,b) => (b.createdAt || 0) - (a.createdAt || 0));
+    const rows = versions.length
+      ? versions.map(v => `<div class="history-row" data-vid="${escapeHtml(v.id)}"><div class="history-main"><strong>${escapeHtml(v.name || item.name)}</strong><span>${escapeHtml(formatBytes(v.size || 0))} • ${escapeHtml(v.note || 'Snapshot')}</span></div><time>${new Date(v.createdAt).toLocaleString()}</time><div class="history-actions"><button class="pill-btn" data-hist="preview" data-vid="${escapeHtml(v.id)}">Preview</button><button class="pill-btn" data-hist="restore" data-vid="${escapeHtml(v.id)}">Restore</button><button class="pill-btn danger" data-hist="delete" data-vid="${escapeHtml(v.id)}">Delete</button></div></div>`).join('')
+      : '<p class="modal-message">No snapshots yet. Save a version to start history.</p>';
+    showModal({
+      title: 'Version History',
+      bodyHtml: `<p class="modal-message">Local snapshots are kept on this device (up to 20 per file).</p><div class="history-list">${rows}</div><div class="settings-actions" style="margin-top:12px;"><button class="pill-btn primary" id="snapshotNowBtn">Save Current as Version</button></div>`,
+      actions: [{ label: 'Close', primary: true, onClick: () => true }]
+    });
+    const snapshotBtn = document.getElementById('snapshotNowBtn');
+    if (snapshotBtn) snapshotBtn.addEventListener('click', async () => {
+      await createVersionSnapshot(item, 'Manual');
+      hideModal();
+      toast('Version saved');
+      openVersionHistory(fileId);
+    });
+    modalBody.querySelectorAll('[data-hist]').forEach(btn => btn.addEventListener('click', async () => {
+      const vid = btn.dataset.vid;
+      const mode = btn.dataset.hist;
+      const rec = versions.find(v => v.id === vid);
+      if (!rec) return;
+      if (mode === 'delete') {
+        await dbDeleteVersion(vid);
+        hideModal(); openVersionHistory(fileId); toast('Version deleted'); return;
+      }
+      if (mode === 'restore') {
+        const copyItem = await createVersionFile(item, rec, 'restored');
+        hideModal(); render(); toast('Restored as a new file'); openViewer(copyItem.id); return;
+      }
+      if (mode === 'preview') {
+        const previewImage = isImageLike({ name: rec.name, mime: rec.mime });
+        const url = previewImage ? URL.createObjectURL(rec.blob) : '';
+        showModal({ title: rec.name || item.name, bodyHtml: `<div class="version-preview">${previewImage ? `<img src="${url}" alt="${escapeHtml(rec.name)}" style="max-width:100%;max-height:60vh;display:block;margin:0 auto;"/>` : `<p class="modal-message">Preview is available after restoring this version.</p>`}</div>`, actions: [{ label: 'Close', primary: true, onClick: () => true }] });
+        if (url) modalCleanups.push(() => URL.revokeObjectURL(url));
+      }
+    }));
+  }
+
+  async function createVersionFile(sourceItem, versionRec, suffix = 'version') {
+    const id = uid();
+    const blobId = 'blob_' + id;
+    const blob = versionRec.blob;
+    await dbPutBlob(blobId, blob, { mime: versionRec.mime, size: blob.size }, isHiddenItem(sourceItem));
+    const base = getBaseName(sourceItem.name);
+    const ext = getExt(sourceItem.name);
+    const name = uniqueName(sourceItem.parentId, `${base}_${suffix}${ext ? '.' + ext : ''}`, 'file');
+    const item = {
+      ...sourceItem,
+      id, blobId, name, size: blob.size || 0, mime: versionRec.mime || sourceItem.mime,
+      createdAt: now(), updatedAt: now(), openedAt: null,
+      trashed: false, deletedAt: null, originalParentId: null,
+    };
+    await dbPutItem(item);
+    state.itemsById.set(item.id, item);
+    logActivity('restore-version', item.id, versionRec.note || 'Version');
+    return item;
+  }
+
+  async function openActivityLog(fileId = null) {
+    let entries = (await dbGetAllActivity()).sort((a,b) => (b.createdAt || 0) - (a.createdAt || 0));
+    if (fileId) entries = entries.filter(e => e.fileId === fileId);
+    entries = entries.slice(0, 200);
+    const html = entries.length ? entries.map(e => `<div class="history-row"><div class="history-main"><strong>${escapeHtml(e.action)}</strong><span>${escapeHtml(e.detail || '')}</span></div><time>${new Date(e.createdAt).toLocaleString()}</time></div>`).join('') : '<p class="modal-message">No activity recorded yet.</p>';
+    showModal({ title: fileId ? 'File Activity' : 'Recent Activity', bodyHtml: `<div class="history-list">${html}</div>`, actions: [{ label: 'Close', primary: true, onClick: () => true }] });
+  }
+
+  // -------------------- Local undo/redo and drafts --------------------
+  const appHistory = { undo: [], redo: [] };
+  function pushHistory(label, undoFn, redoFn) {
+    appHistory.undo.push({ label, undoFn, redoFn });
+    if (appHistory.undo.length > 50) appHistory.undo.shift();
+    appHistory.redo.length = 0;
+    syncHistoryButtons();
+  }
+  async function undoAppAction() {
+    const entry = appHistory.undo.pop();
+    if (!entry) { toast('Nothing to undo'); return; }
+    try { await entry.undoFn(); appHistory.redo.push(entry); toast(`Undid: ${entry.label}`); logActivity('undo', null, entry.label); }
+    catch (err) { appHistory.undo.push(entry); handleError(err); }
+    syncHistoryButtons();
+  }
+  async function redoAppAction() {
+    const entry = appHistory.redo.pop();
+    if (!entry) { toast('Nothing to redo'); return; }
+    try { await entry.redoFn(); appHistory.undo.push(entry); toast(`Redid: ${entry.label}`); logActivity('redo', null, entry.label); }
+    catch (err) { appHistory.redo.push(entry); handleError(err); }
+    syncHistoryButtons();
+  }
+  function syncHistoryButtons() {
+    if (sidebarUndoBtn) { sidebarUndoBtn.disabled = !appHistory.undo.length; sidebarUndoBtn.title = appHistory.undo.length ? `Undo: ${appHistory.undo[appHistory.undo.length - 1].label}` : 'Nothing to undo'; }
+    if (sidebarRedoBtn) { sidebarRedoBtn.disabled = !appHistory.redo.length; sidebarRedoBtn.title = appHistory.redo.length ? `Redo: ${appHistory.redo[appHistory.redo.length - 1].label}` : 'Nothing to redo'; }
+  }
+  function draftKey(id) { return 'vdv_draft_' + id; }
+  function draftAllowed(id) { const item = getItem(id); return !!item && !isHiddenItem(item); }
+  function saveDraft(id, text) { if (!draftAllowed(id)) return; try { localStorage.setItem(draftKey(id), String(text)); } catch {} }
+  function clearDraft(id) { try { localStorage.removeItem(draftKey(id)); } catch {} }
+  function getDraft(id) { if (!draftAllowed(id)) return null; try { return localStorage.getItem(draftKey(id)); } catch { return null; } }
+
+  // -------------------- Comments / change log on files --------------------
+  function addFileComment(fileId, text) {
+    const item = getItem(fileId);
+    if (!item || !text) return;
+    item.comments = Array.isArray(item.comments) ? item.comments : [];
+    item.comments.push({ id: uid(), text: String(text), author: 'Local user', createdAt: now() });
+    item.updatedAt = now();
+    return dbPutItem(item).then(() => { logActivity('comment', fileId, String(text).slice(0, 80)); });
+  }
+  function addChangeRecord(fileId, before, after, note = 'Edit') {
+    const item = getItem(fileId);
+    if (!item) return;
+    item.changeLog = Array.isArray(item.changeLog) ? item.changeLog : [];
+    item.changeLog.push({ id: uid(), note, before: String(before || '').slice(0, 600), after: String(after || '').slice(0, 600), createdAt: now() });
+    if (item.changeLog.length > 100) item.changeLog = item.changeLog.slice(-100);
+    item.updatedAt = now();
+    return dbPutItem(item);
+  }
+  function openCommentsPanel(fileId) {
+    const item = getItem(fileId);
+    if (!item) return;
+    const comments = Array.isArray(item.comments) ? item.comments : [];
+    const changes = Array.isArray(item.changeLog) ? item.changeLog : [];
+    const cHtml = comments.length ? comments.map(c => `<div class="history-row"><div class="history-main"><strong>${escapeHtml(c.author || 'Local user')}</strong><span>${escapeHtml(c.text)}</span></div><time>${new Date(c.createdAt).toLocaleString()}</time></div>`).join('') : '<p class="modal-message">No comments yet.</p>';
+    const chHtml = changes.length ? changes.slice().reverse().map(c => `<div class="history-row"><div class="history-main"><strong>${escapeHtml(c.note)}</strong><span>${escapeHtml(c.after || c.before || '')}</span></div><time>${new Date(c.createdAt).toLocaleString()}</time></div>`).join('') : '<p class="modal-message">No tracked changes yet.</p>';
+    showModal({
+      title: 'Comments & Changes',
+      bodyHtml: `<div class="settings-actions"><button class="pill-btn" id="addCommentBtn">Add Comment</button></div><div class="sidebar-section-label" style="margin-top:12px;">Comments</div><div class="history-list">${cHtml}</div><div class="sidebar-section-label" style="margin-top:12px;">Tracked Changes</div><div class="history-list">${chHtml}</div>`,
+      actions: [{ label: 'Close', primary: true, onClick: () => true }]
+    });
+    document.getElementById('addCommentBtn')?.addEventListener('click', () => {
+      showModal({
+        title: 'Add Comment',
+        bodyHtml: `<textarea id="commentTextInput" class="text-input" rows="4" placeholder="Write a local comment..."></textarea>`,
+        actions: [
+          { label: 'Cancel', onClick: () => true },
+          { label: 'Add', primary: true, onClick: async () => {
+            const text = document.getElementById('commentTextInput').value.trim();
+            if (!text) return true;
+            await addFileComment(fileId, text);
+            hideModal(); openCommentsPanel(fileId); return true;
+          }}
+        ]
+      });
+    });
+  }
+
+  // -------------------- Minimal ZIP reader/writer (offline Office MVP) --------------------
+  function crc32(bytes) {
+    let c = -1;
+    for (let i = 0; i < bytes.length; i++) {
+      c ^= bytes[i];
+      for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xEDB88320 & -(c & 1));
+    }
+    return (c ^ -1) >>> 0;
+  }
+  async function inflateRaw(bytes) {
+    if (typeof DecompressionStream === 'undefined') return bytes;
+    try {
+      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+      return new Uint8Array(await new Response(stream).arrayBuffer());
+    } catch { return bytes; }
+  }
+  async function readZip(blob) {
+    const buf = new Uint8Array(await blob.arrayBuffer());
+    const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+    let eocd = -1;
+    for (let i = buf.length - 22; i >= Math.max(0, buf.length - 66000); i--) {
+      if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd < 0) throw new Error('Not a valid ZIP-based document');
+    const count = dv.getUint16(eocd + 10, true);
+    let off = dv.getUint32(eocd + 16, true);
+    const files = new Map();
+    for (let i = 0; i < count; i++) {
+      if (dv.getUint32(off, true) !== 0x02014b50) break;
+      const method = dv.getUint16(off + 10, true);
+      const compSize = dv.getUint32(off + 20, true);
+      const nameLen = dv.getUint16(off + 28, true);
+      const extraLen = dv.getUint16(off + 30, true);
+      const commentLen = dv.getUint16(off + 32, true);
+      const localOff = dv.getUint32(off + 42, true);
+      const name = textDecoder.decode(buf.subarray(off + 46, off + 46 + nameLen));
+      const lNameLen = dv.getUint16(localOff + 26, true);
+      const lExtraLen = dv.getUint16(localOff + 28, true);
+      const dataStart = localOff + 30 + lNameLen + lExtraLen;
+      const compressed = buf.subarray(dataStart, dataStart + compSize);
+      const data = method === 8 ? await inflateRaw(compressed) : compressed;
+      files.set(name, data);
+      off += 46 + nameLen + extraLen + commentLen;
+    }
+    return files;
+  }
+  function zipWrite(files) {
+    const locals = [];
+    const central = [];
+    let offset = 0;
+    for (const [name, str] of files) {
+      const nameBytes = textEncoder.encode(name);
+      const data = typeof str === 'string' ? textEncoder.encode(str) : new Uint8Array(str);
+      const crc = crc32(data);
+      const local = new Uint8Array(30 + nameBytes.length + data.length);
+      const ldv = new DataView(local.buffer);
+      ldv.setUint32(0, 0x04034b50, true);
+      ldv.setUint16(4, 20, true);
+      ldv.setUint16(6, 0, true);
+      ldv.setUint16(8, 0, true); // stored
+      ldv.setUint32(14, crc, true);
+      ldv.setUint32(18, data.length, true);
+      ldv.setUint32(22, data.length, true);
+      ldv.setUint16(26, nameBytes.length, true);
+      local.set(nameBytes, 30);
+      local.set(data, 30 + nameBytes.length);
+      locals.push(local);
+      const cen = new Uint8Array(46 + nameBytes.length);
+      const cdv = new DataView(cen.buffer);
+      cdv.setUint32(0, 0x02014b50, true);
+      cdv.setUint16(4, 20, true);
+      cdv.setUint16(6, 20, true);
+      cdv.setUint16(10, 0, true);
+      cdv.setUint32(16, crc, true);
+      cdv.setUint32(20, data.length, true);
+      cdv.setUint32(24, data.length, true);
+      cdv.setUint16(28, nameBytes.length, true);
+      cdv.setUint32(42, offset, true);
+      cen.set(nameBytes, 46);
+      central.push(cen);
+      offset += local.length;
+    }
+    const cdSize = central.reduce((s, c) => s + c.length, 0);
+    const eocd = new Uint8Array(22);
+    const edv = new DataView(eocd.buffer);
+    edv.setUint32(0, 0x06054b50, true);
+    edv.setUint16(8, files.length, true);
+    edv.setUint16(10, files.length, true);
+    edv.setUint32(12, cdSize, true);
+    edv.setUint32(16, offset, true);
+    return new Blob([...locals, ...central, eocd], { type: 'application/octet-stream' });
+  }
+
+  function xmlText(xml) {
+    return String(xml || '')
+      .replace(/<w:tab[^>]*\/>/g, '\t')
+      .replace(/<w:br[^>]*\/>/g, '\n')
+      .replace(/<a:br[^>]*\/>/g, '\n')
+      .replace(/<text:p[^>]*>/g, '\n')
+      .replace(/<[^>]+>/g, '')
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+  function htmlToText(html) {
+    const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+    return (doc.body.innerText || doc.body.textContent || '').trim();
+  }
+  function textToParagraphs(text) {
+    return String(text || '').replace(/\r\n?/g, '\n').split('\n').filter((l, i, arr) => l.trim() || (i > 0 && arr[i - 1].trim()));
+  }
+  function escapeXml(str) {
+    return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+  }
+  async function extractDocumentText(blob, name) {
+    const ext = getExt(name);
+    if (ext === 'rtf') {
+      return String(await blob.text())
+        .replace(/\\par[d]?\b/g, '\n')
+        .replace(/\\tab\b/g, '\t')
+        .replace(/\\'[0-9a-fA-F]{2}/g, '')
+        .replace(/\{\\\*[^}]*\}/g, '')
+        .replace(/[{}]/g, '')
+        .replace(/\\([a-zA-Z]+)(-?\d+)?\s?/g, '')
+        .trim();
+    }
+    if (['docx', 'odt', 'xlsx', 'ods', 'pptx', 'odp'].includes(ext)) {
+      const files = await readZip(blob);
+      if (ext === 'docx') {
+        const doc = files.get('word/document.xml');
+        return doc ? xmlText(textDecoder.decode(doc)) : '';
+      }
+      if (ext === 'odt' || ext === 'ods' || ext === 'odp') {
+        const content = files.get('content.xml');
+        return content ? xmlText(textDecoder.decode(content)) : '';
+      }
+      if (ext === 'xlsx') {
+        let out = '';
+        for (const [name, data] of files) {
+          if (!/^xl\/worksheets\/sheet\d+\.xml$/.test(name)) continue;
+          out += xmlText(textDecoder.decode(data)) + '\n';
+        }
+        return out.trim();
+      }
+      if (ext === 'pptx') {
+        let out = '';
+        for (const [name, data] of files) {
+          if (!/^ppt\/slides\/slide\d+\.xml$/.test(name)) continue;
+          out += xmlText(textDecoder.decode(data)) + '\n';
+        }
+        return out.trim();
+      }
+    }
+    return await blob.text();
+  }
+  function buildDocx(text) {
+    const paras = textToParagraphs(text).map(p => `<w:p><w:r><w:t xml:space="preserve">${escapeXml(p)}</w:t></w:r></w:p>`).join('');
+    return zipWrite([
+      ['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`],
+      ['_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`],
+      ['word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${paras}<w:sectPr/></w:body></w:document>`]
+    ]);
+  }
+  function buildOdt(text, mime = 'application/vnd.oasis.opendocument.text') {
+    const paras = textToParagraphs(text).map(p => `<text:p text:style-name="P1">${escapeXml(p)}</text:p>`).join('');
+    return zipWrite([
+      ['mimetype', textEncoder.encode(mime)],
+      ['META-INF/manifest.xml', `<?xml version="1.0" encoding="UTF-8"?><manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.2"><manifest:file-entry manifest:full-path="/" manifest:media-type="${mime}"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/></manifest:manifest>`],
+      ['content.xml', `<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.2"><office:body><office:text>${paras}</office:text></office:body></office:document-content>`],
+      ['styles.xml', `<?xml version="1.0" encoding="UTF-8"?><office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" office:version="1.2"/>`]
+    ]);
+  }
+  function buildXlsx(text) {
+    const rows = parseCsv(text);
+    const rowXml = rows.map((r, i) => `<row r="${i + 1}">${r.map((cell, j) => {
+      const ref = String.fromCharCode(65 + (j % 26)) + (i + 1);
+      const v = String(cell ?? '');
+      const num = Number(v);
+      return v !== '' && !isNaN(num) ? `<c r="${ref}"><v>${num}</v></c>` : `<c r="${ref}" t="inlineStr"><is><t>${escapeXml(v)}</t></is></c>`;
+    }).join('')}</row>`).join('');
+    return zipWrite([
+      ['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`],
+      ['_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+      ['xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`],
+      ['xl/_rels/workbook.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`],
+      ['xl/worksheets/sheet1.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rowXml}</sheetData></worksheet>`]
+    ]);
+  }
+  function buildPptx(text) {
+    const paras = textToParagraphs(text).map(p => `<a:p><a:r><a:t>${escapeXml(p)}</a:t></a:r></a:p>`).join('');
+    return zipWrite([
+      ['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/><Override PartName="/ppt/slides/slide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/></Types>`],
+      ['_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/></Relationships>`],
+      ['ppt/presentation.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>`],
+      ['ppt/_rels/presentation.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/></Relationships>`],
+      ['ppt/slides/slide1.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id="2" name="Text"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="457200" y="457200"/><a:ext cx="8229600" cy="5943600"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr wrap="square"/><a:lstStyle/>${paras}</p:txBody></p:sp></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`]
+    ]);
+  }
+  function buildRtf(text) {
+    const body = textToParagraphs(text).map(p => escapeXml(p).replace(/[{}]/g, '\\$&') + '\\par').join('\n');
+    return new Blob([`{\\rtf1\\ansi\\deff0 {\\fonttbl{\\f0 Arial;}}\\f0\\fs24 ${body}\n}`], { type: 'application/rtf' });
+  }
+  async function convertBlobTo(blob, name, targetExt) {
+    const ext = getExt(name);
+    const from = ext.toLowerCase();
+    const to = String(targetExt || '').replace(/^\./, '').toLowerCase();
+    if (from === to) return { blob, name };
+    const mime = {
+      txt: 'text/plain', md: 'text/markdown', html: 'text/html', json: 'application/json',
+      csv: 'text/csv', xml: 'application/xml', js: 'application/javascript', css: 'text/css',
+      rtf: 'application/rtf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      odt: 'application/vnd.oasis.opendocument.text', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      ods: 'application/vnd.oasis.opendocument.spreadsheet', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      odp: 'application/vnd.oasis.opendocument.presentation', pdf: 'application/pdf',
+      png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp'
+    };
+    let text = null;
+    if (['txt','md','html','json','csv','xml','js','css','rtf','docx','odt','xlsx','ods','pptx','odp'].includes(from)) {
+      text = await extractDocumentText(blob, name);
+    } else if (isPdfLike({ name, mime: blob.type })) {
+      text = await extractPdfText(blob).catch(() => '');
+    }
+    if (text !== null) {
+      if (to === 'docx') return { blob: buildDocx(text), name: getBaseName(name) + '.docx' };
+      if (to === 'odt') return { blob: buildOdt(text), name: getBaseName(name) + '.odt' };
+      if (to === 'xlsx') return { blob: buildXlsx(text), name: getBaseName(name) + '.xlsx' };
+      if (to === 'ods') return { blob: buildOdt(text, 'application/vnd.oasis.opendocument.spreadsheet'), name: getBaseName(name) + '.ods' };
+      if (to === 'pptx') return { blob: buildPptx(text), name: getBaseName(name) + '.pptx' };
+      if (to === 'odp') return { blob: buildOdt(text, 'application/vnd.oasis.opendocument.presentation'), name: getBaseName(name) + '.odp' };
+      if (to === 'rtf') return { blob: buildRtf(text), name: getBaseName(name) + '.rtf' };
+      if (to === 'html') return { blob: new Blob([`<!doctype html><meta charset="utf-8"><title>${escapeHtml(getBaseName(name))}</title><body><pre>${escapeHtml(text)}</pre></body>`], { type: mime[to] }), name: getBaseName(name) + '.html' };
+      if (to === 'json') {
+        let value = text;
+        try { value = JSON.stringify(JSON.parse(text), null, 2); } catch {}
+        return { blob: new Blob([value], { type: mime[to] }), name: getBaseName(name) + '.json' };
+      }
+      return { blob: new Blob([text], { type: mime[to] || 'text/plain' }), name: getBaseName(name) + '.' + to };
+    }
+    if (['png','jpg','jpeg','webp'].includes(from) && ['png','jpeg','jpg','webp'].includes(to)) {
+      const bitmap = await createImageBitmap(blob);
+      const canvas = document.createElement('canvas');
+      canvas.width = bitmap.width; canvas.height = bitmap.height;
+      canvas.getContext('2d').drawImage(bitmap, 0, 0);
+      bitmap.close && bitmap.close();
+      const out = await new Promise(res => canvas.toBlob(res, to === 'jpg' ? 'image/jpeg' : (mime[to] || 'image/png'), 0.92));
+      if (!out) throw new Error('Image conversion failed');
+      return { blob: out, name: getBaseName(name) + '.' + (to === 'jpeg' ? 'jpg' : to) };
+    }
+    throw new Error(`Cannot convert ${from || 'file'} to ${to} offline`);
+  }
+  async function convertAndSaveItem(itemId) {
+    const item = getItem(itemId);
+    if (!item || item.kind !== 'file') return;
+    const options = ['txt','md','html','json','csv','rtf','docx','odt','xlsx','pptx','png','jpg','webp','pdf'];
+    showModal({
+      title: 'Convert File',
+      bodyHtml: `<p class="modal-message">Converts locally in this browser. Complex formatting may be simplified.</p><label class="field-label" for="convertTarget">Convert ${escapeHtml(item.name)} to</label><select id="convertTarget" class="text-input">${options.map(o => `<option value="${o}">.${o}</option>`).join('')}</select>`,
+      actions: [
+        { label: 'Cancel', onClick: () => true },
+        { label: 'Convert', primary: true, onClick: async () => {
+          const to = document.getElementById('convertTarget').value;
+          const blob = await dbGetBlob(item.blobId);
+          if (!blob) throw new Error('File data is missing');
+          const out = await convertBlobTo(blob, item.name, to);
+          const id = uid(); const blobId = 'blob_' + id;
+          const hidden = isHiddenItem(item);
+          await dbPutBlob(blobId, out.blob, { mime: out.blob.type, size: out.blob.size }, hidden);
+          const copy = {
+            ...item, id, blobId, name: uniqueName(item.parentId, out.name, 'file', id),
+            mime: out.blob.type || guessMimeFromName(out.name), size: out.blob.size || 0,
+            createdAt: now(), updatedAt: now(), openedAt: null, trashed: false, deletedAt: null, originalParentId: null
+          };
+          await dbPutItem(copy);
+          state.itemsById.set(id, copy);
+          logActivity('convert', id, `${getExt(item.name)} → ${to}`);
+          render(); toast(`Saved ${copy.name}`);
+          return true;
+        }}
+      ]
+    });
   }
 
   function promptHiddenSetup() {
@@ -2668,6 +3577,9 @@
     if (v.pdfLoadingTask) { try { v.pdfLoadingTask.destroy(); } catch {} v.pdfLoadingTask = null; }
     v.pdfPageSizes = new Map();
     v.pdfPages = new Map();
+    v.pdfTextCache = new Map();
+    v.pdfSearchIndex = -1;
+    v.pdfSearchMatches = [];
     v.pdfPageCount = 0;
     v.pdfCurrentPage = 1;
     v.pdfZoom = 1;
@@ -2682,7 +3594,7 @@
     viewerTopbar.classList.toggle('hidden', !visible);
     // keep text toolbar in sync (only shown for text docs when chrome is visible)
     const item = getItem(state.viewer.itemId);
-    const showTextTools = visible && !!item && isTextLike(item) && !isPdfLike(item);
+    const showTextTools = visible && !!item && (((isTextLike(item) || isOfficeLike(item)) && !isPdfLike(item)) || isImageLike(item));
     viewerTextToolbar.style.display = showTextTools ? 'flex' : 'none';
     viewerTextToolbar.classList.toggle('visible', showTextTools);
     if (showTextTools) viewerBody.style.paddingTop = 'calc(110px + var(--safe-top))';
@@ -2691,7 +3603,7 @@
   function toggleViewerChrome() { setViewerChromeVisible(!state.viewer?.chromeVisible); }
 
   function updatePdfBubble() {
-    if (!pdfDocOpen()) { pdfPageBubbleWrap.style.display = 'none'; pdfModePopover.style.display = 'none'; pdfPageBubble.setAttribute('aria-expanded','false'); return; }
+    if (!pdfDocOpen()) { pdfPageBubbleWrap.style.display = 'none'; pdfModePopover.style.display = 'none'; closePdfToolsPopover(); pdfPageBubble.setAttribute('aria-expanded','false'); return; }
     pdfPageBubbleWrap.style.display = 'flex';
     const mode = getPdfMode();
     const total = state.viewer.pdfPageCount || 1;
@@ -2711,11 +3623,32 @@
     });
   }
 
-  function closePdfPopover() { pdfModePopover.style.display = 'none'; pdfPageBubble.setAttribute('aria-expanded', 'false'); }
+  const pdfToolsPopover = $('pdfToolsPopover');
+  const pdfToolsBubble = $('pdfToolsBubble');
+  const pdfSearchInput = $('pdfSearchInput');
+  const pdfSearchMeta = $('pdfSearchMeta');
+
+  function closePdfPopover() {
+    pdfModePopover.style.display = 'none';
+    pdfPageBubble.setAttribute('aria-expanded', 'false');
+  }
+  function closePdfToolsPopover() {
+    if (pdfToolsPopover) pdfToolsPopover.style.display = 'none';
+    if (pdfToolsBubble) pdfToolsBubble.setAttribute('aria-expanded', 'false');
+  }
   function togglePdfPopover() {
     const open = pdfModePopover.style.display !== 'none';
+    closePdfToolsPopover();
     pdfModePopover.style.display = open ? 'none' : 'block';
     pdfPageBubble.setAttribute('aria-expanded', open ? 'false' : 'true');
+  }
+  function togglePdfToolsPopover() {
+    const open = pdfToolsPopover && pdfToolsPopover.style.display !== 'none';
+    closePdfPopover();
+    if (!pdfToolsPopover) return;
+    pdfToolsPopover.style.display = open ? 'none' : 'block';
+    pdfToolsBubble.setAttribute('aria-expanded', open ? 'false' : 'true');
+    if (!open) setTimeout(() => pdfSearchInput && pdfSearchInput.focus(), 0);
   }
 
   function closeViewer(force = false) {
@@ -2793,6 +3726,7 @@
     setViewerChromeVisible(false); // clean full-screen mode on open
     updateViewerHeader(item);
     state.viewer.itemId = itemId;
+    try { logActivity('open', itemId, item.name || ''); } catch {}
     state.viewer.mode = 'view';
     state.viewer.dirty = false;
     state.viewer.originalText = '';
@@ -2821,7 +3755,7 @@
     viewerEditToggleBtn.style.display = isEditableTextFile(item) ? 'inline-flex' : 'none';
     viewerEditToggleBtn.textContent = 'Edit';
     const findBtn = document.getElementById('viewerFindBtn');
-    if (findBtn) findBtn.style.display = isTextLike(item) ? 'inline-flex' : 'none';
+    if (findBtn) findBtn.style.display = (isTextLike(item) || isOfficeLike(item)) ? 'inline-flex' : 'none';
     if (viewerOcrBtn) viewerOcrBtn.style.display = (isImageLike(item) || isPdfLike(item)) ? 'inline-flex' : 'none';
     viewerTextToolbar.style.display = 'none';
     viewerToolbarLeft.innerHTML = '';
@@ -3027,6 +3961,8 @@
       page = await v.pdfDoc.getPage(job.pageNum);
       if (job.cancelled || rec.job !== job) return;
       const viewport = page.getViewport({ scale });
+      // Text overlays use CSS-pixel scale; the canvas may use a higher DPR-backed scale.
+      const cssViewport = page.getViewport({ scale: targetWidth / Math.max(1, size.width) });
       const task = page.render({ canvasContext: ctx, viewport });
       job.task = task;
       v.pdfRenderTasks.set(canvas, task);
@@ -3035,6 +3971,10 @@
         canvas.classList.add('ready');
         rec.rendered = true;
         if (job.pageNum === 1) setVdvStage(null);
+        if (state.viewer.pdfTextEnabled !== false) {
+          try { await renderPdfTextLayer(page, cssViewport, rec, job); } catch (err) { console.warn('Text layer failed', err); }
+        }
+        if (!job.cancelled && rec.job === job) renderPdfPageAnnotations(rec);
       }
     } catch (err) {
       if (err && err.name === 'RenderingCancelledException') return;
@@ -3085,6 +4025,10 @@
       if (rec.job.task) { try { rec.job.task.cancel(); } catch {} }
       rec.job = null;
     }
+    if (rec.textTask) { try { rec.textTask.cancel(); } catch {} rec.textTask = null; }
+    if (rec.textLayer) rec.textLayer.innerHTML = '';
+    if (rec.annotationLayer) rec.annotationLayer.innerHTML = '';
+    if (rec.formLayer) rec.formLayer.innerHTML = '';
     if (rec.canvas) {
       // Free the iPadOS backing store before removing the element.
       rec.canvas.width = 0;
@@ -3194,8 +4138,17 @@
         const ph = document.createElement('div');
         ph.className = 'pdf-page-placeholder';
         shell.appendChild(ph);
+        const textLayer = document.createElement('div');
+        textLayer.className = 'pdf-text-layer';
+        const annotationLayer = document.createElement('div');
+        annotationLayer.className = 'pdf-annotation-layer';
+        const formLayer = document.createElement('div');
+        formLayer.className = 'pdf-form-layer';
+        shell.appendChild(textLayer);
+        shell.appendChild(annotationLayer);
+        shell.appendChild(formLayer);
         row.appendChild(shell);
-        const rec = { pageNum: p, shell, placeholder: ph, canvas: null, job: null, renderStarted: false, rendered: false };
+        const rec = { pageNum: p, shell, placeholder: ph, canvas: null, textLayer, annotationLayer, formLayer, textTask: null, job: null, renderStarted: false, rendered: false };
         v.pdfPages.set(p, rec);
         applyPdfPlaceholderSize(rec);
       }
@@ -3463,6 +4416,7 @@
     viewerTextToolbar.classList.remove('visible');
     pdfPageBubbleWrap.style.display = 'none';
     closePdfPopover();
+    closePdfToolsPopover();
 
     if (isImageLike(item)) {
       viewerBody.className = 'viewer-body';
@@ -3475,6 +4429,16 @@
       card.style.border = 'none';
       card.style.borderRadius = '0';
       card.innerHTML = `<div class="doc-image-wrap"><img src="${url}" alt="${escapeHtml(item.name)}"></div>`;
+      viewerToolbarLeft.innerHTML = `<span style="font-size:13px;color:#a1a1a6;">${escapeHtml(displayTypeLabel(item))} • ${escapeHtml(formatBytes(item.size))}</span><button class="pill-btn" id="imageToolsBtn" style="margin-left:8px;">Edit Image</button><button class="pill-btn" id="imageConvertBtn" style="margin-left:8px;">Convert</button><button class="pill-btn" id="imageCommentsBtn" style="margin-left:8px;">Comments</button><button class="pill-btn" id="imageHistoryBtn" style="margin-left:8px;">Versions</button><button class="pill-btn" id="imageActivityBtn" style="margin-left:8px;">Activity</button>`;
+      setTimeout(() => {
+        document.getElementById('imageToolsBtn')?.addEventListener('click', () => openImageTools(item.id).catch(handleError));
+        document.getElementById('imageConvertBtn')?.addEventListener('click', () => convertAndSaveItem(item.id).catch(handleError));
+        document.getElementById('imageCommentsBtn')?.addEventListener('click', () => openCommentsPanel(item.id));
+        document.getElementById('imageHistoryBtn')?.addEventListener('click', () => openVersionHistory(item.id).catch(handleError));
+        document.getElementById('imageActivityBtn')?.addEventListener('click', () => openActivityLog(item.id).catch(handleError));
+      }, 0);
+      viewerTextToolbar.style.display = state.viewer.chromeVisible ? 'flex' : 'none';
+      viewerTextToolbar.classList.toggle('visible', !!state.viewer.chromeVisible);
       viewerBody.appendChild(card);
       return;
     }
@@ -3484,12 +4448,12 @@
       return;
     }
 
-    if (isTextLike(item)) {
+    if (isTextLike(item) || isOfficeLike(item)) {
       viewerBody.className = 'viewer-body text-mode';
       const card = document.createElement('div');
       card.className = 'viewer-content-card';
 
-      const text = await blob.text();
+      const text = isOfficeLike(item) ? await extractDocumentText(blob, item.name) : await blob.text();
       state.viewer.originalText = text;
       const note = document.createElement('div');
       note.className = 'inline-note';
@@ -3504,7 +4468,13 @@
       const pre = document.createElement('pre');
       pre.className = 'doc-text';
       pre.id = 'docTextView';
-      pre.textContent = text;
+      const codeExt = getExt(item.name);
+      if (['json','xml','html','js','css'].includes(codeExt)) {
+        pre.classList.add('doc-code');
+        pre.innerHTML = highlightCode(text, codeExt);
+      } else {
+        pre.textContent = text;
+      }
 
       if (markdown && state.viewer.mdView !== 'source') {
         const md = document.createElement('div');
@@ -3528,6 +4498,11 @@
       } else if (ext === 'csv') {
         tools += `<button class="pill-btn" id="csvTableBtn" style="margin-left:8px;">Table View</button>`;
       }
+      if (isRichEditable(item)) tools += `<button class="pill-btn" id="richEditBtn" style="margin-left:8px;">Rich Edit</button>`;
+      tools += `<button class="pill-btn" id="validateBtn" style="margin-left:8px;">Validate</button>`;
+      tools += `<button class="pill-btn" id="commentsBtn" style="margin-left:8px;">Comments</button>`;
+      tools += `<button class="pill-btn" id="historyBtn" style="margin-left:8px;">Versions</button>`;
+      tools += `<button class="pill-btn" id="activityBtn" style="margin-left:8px;">Activity</button>`;
       viewerToolbarLeft.innerHTML = tools;
       // keep hidden if chrome is hidden (full-screen open); setViewerChromeVisible manages visibility
       const showTextTools = !!state.viewer.chromeVisible;
@@ -3546,6 +4521,16 @@
         if (formatBtn) formatBtn.addEventListener('click', () => formatTextDocument(item.id));
         const csvBtn = viewerBody.querySelector('#csvTableBtn');
         if (csvBtn) csvBtn.addEventListener('click', () => toggleCsvTableView(item.id));
+        const richBtn = viewerBody.querySelector('#richEditBtn');
+        if (richBtn) richBtn.addEventListener('click', () => openRichEditor(item.id).catch(handleError));
+        const validateBtn = viewerBody.querySelector('#validateBtn');
+        if (validateBtn) validateBtn.addEventListener('click', () => validateTextDocument(item.id));
+        const commentsBtn = viewerBody.querySelector('#commentsBtn');
+        if (commentsBtn) commentsBtn.addEventListener('click', () => openCommentsPanel(item.id));
+        const historyBtn = viewerBody.querySelector('#historyBtn');
+        if (historyBtn) historyBtn.addEventListener('click', () => openVersionHistory(item.id).catch(handleError));
+        const activityBtn = viewerBody.querySelector('#activityBtn');
+        if (activityBtn) activityBtn.addEventListener('click', () => openActivityLog(item.id).catch(handleError));
       }, 0);
 
       viewerBody.appendChild(card);
@@ -3564,12 +4549,15 @@
         <p>You can export the original file to your device.</p>
         <div class="actions" style="margin-top:14px;">
           <button class="pill-btn primary" id="fallbackExportBtn">Export / Save to Device</button>
+          <button class="pill-btn" id="fallbackConvertBtn">Try Convert…</button>
         </div>
       </div>
     `;
     setTimeout(() => {
       const btn = card.querySelector('#fallbackExportBtn');
       if (btn) btn.addEventListener('click', () => exportItem(item.id));
+      const conv = card.querySelector('#fallbackConvertBtn');
+      if (conv) conv.addEventListener('click', () => convertAndSaveItem(item.id).catch(handleError));
     }, 0);
     viewerBody.appendChild(card);
   }
@@ -3588,7 +4576,24 @@
     const pre = viewerBody.querySelector('#docTextView');
     if (!pre) return;
     state.viewer.mode = 'edit';
-    state.viewer.dirty = false;
+    state.viewer.editStartedAt = item.updatedAt || 0;
+    let initialText = state.viewer.originalText ?? pre.textContent ?? '';
+    let restoredDraft = false;
+    const draft = getDraft(item.id);
+    if (draft !== null && draft !== initialText) {
+      const decision = await new Promise(resolve => {
+        showModal({
+          title: 'Draft Found',
+          bodyHtml: '<p class="modal-message">A local unsaved draft exists for this file. Restore it or discard it?</p>',
+          actions: [
+            { label: 'Discard', onClick: () => { clearDraft(item.id); resolve('discard'); return true; } },
+            { label: 'Restore Draft', primary: true, onClick: () => { resolve('restore'); return true; } }
+          ]
+        });
+      });
+      if (decision === 'restore') { initialText = draft; restoredDraft = true; }
+    }
+    state.viewer.dirty = restoredDraft;
     viewerEditToggleBtn.textContent = 'Preview';
     viewerSaveBtn.style.display = 'inline-flex';
     viewerSaveBtn.disabled = true;
@@ -3597,12 +4602,15 @@
     const textarea = document.createElement('textarea');
     textarea.className = 'doc-textarea';
     textarea.id = 'docTextEditor';
-    textarea.value = state.viewer.originalText ?? pre.textContent ?? '';
+    textarea.value = initialText;
     textarea.spellcheck = false;
+    viewerSaveBtn.disabled = !state.viewer.dirty;
+    viewerStatus.textContent = state.viewer.dirty ? 'Draft restored' : 'Editing';
     textarea.addEventListener('input', () => {
       state.viewer.dirty = textarea.value !== (state.viewer.originalText ?? '');
       viewerSaveBtn.disabled = !state.viewer.dirty;
       viewerStatus.textContent = state.viewer.dirty ? 'Unsaved changes' : 'No changes';
+      saveDraft(item.id, textarea.value);
       scheduleAutosave();
     });
 
@@ -3953,9 +4961,34 @@
     const textarea = viewerBody.querySelector('#docTextEditor');
     if (!textarea) return;
     const text = textarea.value;
+    if (!opts.force && state.viewer.editStartedAt && item.updatedAt && item.updatedAt > state.viewer.editStartedAt + 1000) {
+      const decision = await new Promise(resolve => {
+        showModal({
+          title: 'File Changed Elsewhere',
+          bodyHtml: '<p class="modal-message">This file was modified while you were editing. Choose which copy to keep.</p>',
+          actions: [
+            { label: 'Keep Saved', danger: true, onClick: () => { resolve('saved'); return true; } },
+            { label: 'Use My Draft', primary: true, onClick: () => { resolve('mine'); return true; } }
+          ]
+        });
+      });
+      if (decision === 'saved') {
+        clearDraft(item.id);
+        state.viewer.dirty = false;
+        viewerSaveBtn.disabled = true;
+        const blob = await dbGetBlob(item.blobId);
+        if (blob) await renderViewerContent(getItem(item.id), blob);
+        toast('Kept the saved version');
+        return;
+      }
+      state.viewer.editStartedAt = item.updatedAt;
+    }
+    const before = state.viewer.originalText || '';
+    if (before !== text) { try { await addChangeRecord(item.id, before, text, 'Text edit'); } catch {} }
     const mime = item.mime || guessMimeFromName(item.name) || 'text/plain';
     const blob = new Blob([text], { type: mime });
     await updateFileBlob(item.id, blob, item.name);
+    clearDraft(item.id);
     state.viewer.originalText = text;
     state.viewer.dirty = false;
     viewerSaveBtn.disabled = true;
@@ -4163,6 +5196,750 @@
     OCR_STATE.pdfDoc = doc;
     OCR_STATE.pdfSourceId = key;
     return doc;
+  }
+
+  async function getPdfTextContent(pageNum) {
+    const v = state.viewer;
+    if (!v?.pdfDoc) return null;
+    if (v.pdfTextCache?.has(pageNum)) return v.pdfTextCache.get(pageNum);
+    const page = await v.pdfDoc.getPage(pageNum);
+    const content = await page.getTextContent();
+    try { page.cleanup(); } catch {}
+    const text = (content.items || []).map(i => i.str || '').join(' ').replace(/\s+/g, ' ').trim();
+    const rec = { items: content.items || [], text };
+    if (!v.pdfTextCache) v.pdfTextCache = new Map();
+    v.pdfTextCache.set(pageNum, rec);
+    return rec;
+  }
+
+  async function renderPdfTextLayer(page, viewport, rec, job) {
+    const v = state.viewer;
+    const content = await page.getTextContent();
+    if (job.cancelled || rec.job !== job) return;
+    const style = getComputedStyle(rec.textLayer);
+    const scale = parseFloat(style.getPropertyValue('--scale-factor')) || 1;
+    rec.textLayer.style.setProperty('--scale-factor', String(viewport.scale || scale));
+    rec.textLayer.style.width = Math.floor(viewport.width) + 'px';
+    rec.textLayer.style.height = Math.floor(viewport.height) + 'px';
+    rec.textLayer.innerHTML = '';
+    if (rec.textTask) { try { rec.textTask.cancel(); } catch {} }
+    const task = pdfjsLib.renderTextLayer({
+      textContentSource: content,
+      container: rec.textLayer,
+      viewport,
+      textDivs: []
+    });
+    rec.textTask = task;
+    await task.promise;
+    if (rec.textTask === task) rec.textTask = null;
+    if (job.cancelled || rec.job !== job) return;
+    if (v.pdfSearchQuery) highlightPdfSearchInPage(rec.pageNum);
+  }
+
+  async function extractPdfText(blob) {
+    if (!window.pdfjsLib) throw new Error('PDF library is not loaded');
+    const data = new Uint8Array(await blob.arrayBuffer());
+    const task = pdfjsLib.getDocument({ data, useWorkerFetch: false, isEvalSupported: false });
+    const doc = await task.promise;
+    const out = [];
+    try {
+      for (let p = 1; p <= doc.numPages; p++) {
+        const page = await doc.getPage(p);
+        const content = await page.getTextContent();
+        out.push((content.items || []).map(i => i.str || '').join(' ').replace(/\s+/g, ' ').trim());
+        try { page.cleanup(); } catch {}
+      }
+    } finally {
+      try { await doc.destroy(); } catch {}
+    }
+    return out.filter(Boolean).join('\n\n');
+  }
+
+  function pdfAnnotationsFor(itemId) {
+    const item = getItem(itemId);
+    if (!item) return [];
+    if (!Array.isArray(item.pdfAnnotations)) item.pdfAnnotations = [];
+    return item.pdfAnnotations;
+  }
+  function pdfFormValuesFor(itemId) {
+    const item = getItem(itemId);
+    if (!item) return {};
+    if (!item.pdfFormValues || typeof item.pdfFormValues !== 'object') item.pdfFormValues = {};
+    return item.pdfFormValues;
+  }
+  function renderPdfPageAnnotations(rec) {
+    if (!rec.annotationLayer) return;
+    rec.annotationLayer.innerHTML = '';
+    const anns = pdfAnnotationsFor(state.viewer.itemId).filter(a => Number(a.page) === rec.pageNum);
+    for (const ann of anns) {
+      if (ann.type === 'highlight' && Array.isArray(ann.rects)) {
+        for (const r of ann.rects) {
+          const div = document.createElement('div');
+          div.className = 'pdf-hl-rect';
+          div.style.left = (Number(r.x) || 0) + 'px';
+          div.style.top = (Number(r.y) || 0) + 'px';
+          div.style.width = Math.max(2, Number(r.w) || 0) + 'px';
+          div.style.height = Math.max(2, Number(r.h) || 0) + 'px';
+          div.title = ann.note || 'Highlight';
+          rec.annotationLayer.appendChild(div);
+        }
+      } else if (ann.type === 'comment') {
+        const btn = document.createElement('button');
+        btn.className = 'pdf-note-marker';
+        btn.type = 'button';
+        btn.textContent = '💬';
+        btn.style.left = (Number(ann.x) || 0) + 'px';
+        btn.style.top = (Number(ann.y) || 0) + 'px';
+        btn.title = ann.note || 'Comment';
+        btn.addEventListener('click', () => toast(ann.note || 'Comment'));
+        rec.annotationLayer.appendChild(btn);
+      }
+    }
+    if (rec.formLayer) {
+      rec.formLayer.innerHTML = '';
+      const values = pdfFormValuesFor(state.viewer.itemId);
+      const fields = Array.isArray(state.viewer.pdfFormFields) ? state.viewer.pdfFormFields.filter(f => Number(f.page) === rec.pageNum) : [];
+      const size = state.viewer.pdfPageSizes?.get(rec.pageNum) || { width: 612, height: 792 };
+      const scale = getPdfTargetWidth(isPdfSpreadMode()) / Math.max(1, size.width);
+      for (const f of fields) {
+        const input = document.createElement('input');
+        input.className = 'pdf-form-field';
+        input.value = values[f.id] || f.value || '';
+        input.placeholder = f.name || 'Field';
+        // PDF annotation rects use bottom-left origin; convert to top-left CSS pixels.
+        const rect = f.rect || [40, size.height - 64, 160, size.height - 40];
+        input.style.left = (rect[0] * scale) + 'px';
+        input.style.top = ((size.height - rect[3]) * scale) + 'px';
+        input.style.width = Math.max(40, (rect[2] - rect[0]) * scale) + 'px';
+        input.style.height = Math.max(20, (rect[3] - rect[1]) * scale) + 'px';
+        input.addEventListener('change', () => {
+          values[f.id] = input.value;
+          const item = getItem(state.viewer.itemId);
+          if (item) { item.pdfFormValues = values; item.updatedAt = now(); dbPutItem(item); }
+        });
+        rec.formLayer.appendChild(input);
+      }
+    }
+  }
+
+  function highlightPdfSearchInPage(pageNum) {
+    const q = String(state.viewer.pdfSearchQuery || '').toLowerCase();
+    const rec = state.viewer.pdfPages?.get(pageNum);
+    if (!rec?.textLayer) return;
+    rec.textLayer.querySelectorAll('.pdf-search-hit,.pdf-search-current').forEach(el => el.classList.remove('pdf-search-hit', 'pdf-search-current'));
+    if (!q) return;
+    const hits = [];
+    rec.textLayer.querySelectorAll('span').forEach(span => {
+      const t = (span.textContent || '').toLowerCase();
+      let from = 0;
+      let found = false;
+      while (true) {
+        const at = t.indexOf(q, from);
+        if (at < 0) break;
+        found = true;
+        hits.push(span); // one entry per occurrence, matching searchPdfText's matchOnPage index
+        from = at + q.length;
+      }
+      if (found) span.classList.add('pdf-search-hit');
+    });
+    const current = state.viewer.pdfSearchMatches?.find(m => m.page === pageNum && m.index === state.viewer.pdfSearchIndex);
+    if (current && hits[current.matchOnPage]) hits[current.matchOnPage].classList.add('pdf-search-current');
+  }
+
+  async function searchPdfText(query) {
+    const v = state.viewer;
+    v.pdfSearchQuery = query || '';
+    v.pdfSearchMatches = [];
+    v.pdfSearchIndex = -1;
+    if (!v.pdfDoc || !query) {
+      for (const rec of v.pdfPages.values()) highlightPdfSearchInPage(rec.pageNum);
+      if (pdfSearchMeta) pdfSearchMeta.textContent = 'Text layer is available for selection and search.';
+      return;
+    }
+    try {
+      for (let p = 1; p <= v.pdfPageCount; p++) {
+        const content = await getPdfTextContent(p);
+        if (!content) continue;
+        const hay = content.text.toLowerCase();
+        const needle = query.toLowerCase();
+        let from = 0;
+        let onPage = 0;
+        while (true) {
+          const at = hay.indexOf(needle, from);
+          if (at < 0) break;
+          v.pdfSearchMatches.push({ page: p, index: v.pdfSearchMatches.length - 1, matchOnPage: onPage++, at });
+          from = at + Math.max(1, needle.length);
+        }
+      }
+      for (const rec of v.pdfPages.values()) highlightPdfSearchInPage(rec.pageNum);
+      if (pdfSearchMeta) pdfSearchMeta.textContent = v.pdfSearchMatches.length
+        ? `${v.pdfSearchMatches.length} match${v.pdfSearchMatches.length === 1 ? '' : 'es'} found`
+        : 'No matches in the text layer. Scanned pages need OCR first.';
+      if (v.pdfSearchMatches.length) goPdfSearchMatch(0);
+    } catch (err) {
+      if (pdfSearchMeta) pdfSearchMeta.textContent = 'Search failed: ' + (err?.message || String(err));
+    }
+  }
+
+  function goPdfSearchMatch(index) {
+    const v = state.viewer;
+    if (!v.pdfSearchMatches?.length) return;
+    index = (index + v.pdfSearchMatches.length) % v.pdfSearchMatches.length;
+    v.pdfSearchIndex = index;
+    const match = v.pdfSearchMatches[index];
+    if (v.pdfCurrentPage !== match.page) {
+      v.pdfCurrentPage = match.page;
+      renderPdfCurrentMode().catch(() => {});
+    } else {
+      for (const p of v.pdfPages.keys()) highlightPdfSearchInPage(p);
+    }
+    if (pdfSearchMeta) pdfSearchMeta.textContent = `${index + 1} of ${v.pdfSearchMatches.length}`;
+  }
+
+  async function loadPdfFormFields() {
+    const v = state.viewer;
+    if (!v?.pdfDoc) return;
+    const fields = [];
+    for (let p = 1; p <= v.pdfPageCount; p++) {
+      const page = await v.pdfDoc.getPage(p);
+      const anns = await page.getAnnotations({ intent: 'display' });
+      for (const a of anns) {
+        if (!a.fieldName || a.subtype !== 'Widget') continue;
+        fields.push({ id: a.fieldName, name: a.fieldName, value: a.fieldValue || '', page: p, rect: a.rect || [40, 40, 160, 64] });
+      }
+      try { page.cleanup(); } catch {}
+    }
+    v.pdfFormFields = fields;
+    for (const [p, rec] of v.pdfPages) renderPdfPageAnnotations(rec);
+    toast(fields.length ? `${fields.length} form field${fields.length === 1 ? '' : 's'} found` : 'No fillable form fields found');
+    if (fields.length) openPdfFormFields(fields);
+  }
+
+  function openPdfFormFields(fields) {
+    const values = pdfFormValuesFor(state.viewer.itemId);
+    const html = fields.map((f, i) => `<label class="sidebar-field"><span>${escapeHtml(f.name)} (page ${f.page})</span><input class="text-input pdf-form-input" data-field="${escapeHtml(f.id)}" value="${escapeHtml(values[f.id] || f.value || '')}" /></label>`).join('');
+    showModal({
+      title: 'Fill PDF Form',
+      bodyHtml: `<p class="modal-message">Values are stored locally with this document and shown over the PDF.</p>${html}`,
+      actions: [
+        { label: 'Close', onClick: () => true },
+        { label: 'Save', primary: true, onClick: async () => {
+          document.querySelectorAll('.pdf-form-input').forEach(inp => { values[inp.dataset.field] = inp.value; });
+          const item = getItem(state.viewer.itemId);
+          if (item) { item.pdfFormValues = values; item.updatedAt = now(); await dbPutItem(item); }
+          for (const rec of state.viewer.pdfPages.values()) renderPdfPageAnnotations(rec);
+          toast('Form values saved locally');
+          return true;
+        }}
+      ]
+    });
+  }
+
+  async function highlightSelectionInPdf() {
+    const v = state.viewer;
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed || !sel.toString().trim()) { toast('Select text on the PDF first'); return; }
+    const range = sel.getRangeAt(0);
+    const shell = range.commonAncestorContainer.nodeType === 1
+      ? range.commonAncestorContainer.closest('.pdf-page-shell')
+      : range.commonAncestorContainer.parentElement?.closest('.pdf-page-shell');
+    if (!shell) { toast('Select text inside a PDF page'); return; }
+    const page = Number(shell.dataset.page);
+    const shellRect = shell.getBoundingClientRect();
+    const rects = Array.from(range.getClientRects()).map(r => ({
+      x: Math.round(r.left - shellRect.left), y: Math.round(r.top - shellRect.top),
+      w: Math.round(r.width), h: Math.round(r.height)
+    })).filter(r => r.w > 1 && r.h > 1);
+    if (!rects.length) { toast('Could not measure selection'); return; }
+    const anns = pdfAnnotationsFor(v.itemId);
+    anns.push({ id: uid(), type: 'highlight', page, rects, note: sel.toString().slice(0, 200), createdAt: now() });
+    const item = getItem(v.itemId);
+    if (item) { item.pdfAnnotations = anns; item.updatedAt = now(); await dbPutItem(item); }
+    renderPdfPageAnnotations(v.pdfPages.get(page));
+    logActivity('highlight', v.itemId, `Page ${page}`);
+    toast('Highlight saved locally');
+    sel.removeAllRanges();
+  }
+
+  async function addPdfCommentAtPage() {
+    const v = state.viewer;
+    showModal({
+      title: 'Add PDF Comment',
+      bodyHtml: `<p class="modal-message">Add a local comment. It will be pinned to the current page.</p><label class="field-label" for="pdfCommentText">Comment</label><textarea id="pdfCommentText" class="text-input" rows="4"></textarea>`,
+      actions: [
+        { label: 'Cancel', onClick: () => true },
+        { label: 'Add', primary: true, onClick: async () => {
+          const text = document.getElementById('pdfCommentText').value.trim();
+          if (!text) return true;
+          const anns = pdfAnnotationsFor(v.itemId);
+          anns.push({ id: uid(), type: 'comment', page: v.pdfCurrentPage || 1, x: 12, y: 12 + (anns.filter(a => a.page === v.pdfCurrentPage).length * 26), note: text, createdAt: now() });
+          const item = getItem(v.itemId);
+          if (item) { item.pdfAnnotations = anns; item.updatedAt = now(); await dbPutItem(item); }
+          const rec = v.pdfPages.get(v.pdfCurrentPage);
+          if (rec) renderPdfPageAnnotations(rec);
+          addFileComment(v.itemId, text);
+          toast('Comment added locally');
+          return true;
+        }}
+      ]
+    });
+  }
+
+  function openPdfAnnotationsPanel() {
+    const item = getItem(state.viewer.itemId);
+    const anns = pdfAnnotationsFor(state.viewer.itemId);
+    const html = anns.length ? anns.map(a => `<div class="history-row"><div class="history-main"><strong>${escapeHtml(a.type)} · page ${a.page}</strong><span>${escapeHtml(a.note || '')}</span></div><button class="pill-btn danger" data-ann-del="${escapeHtml(a.id)}">Delete</button></div>`).join('') : '<p class="modal-message">No annotations yet.</p>';
+    showModal({ title: 'PDF Annotations', bodyHtml: `<div class="history-list">${html}</div>`, actions: [{ label: 'Close', primary: true, onClick: () => true }] });
+    modalBody.querySelectorAll('[data-ann-del]').forEach(btn => btn.addEventListener('click', async () => {
+      const id = btn.dataset.annDel;
+      if (item) { item.pdfAnnotations = anns.filter(a => a.id !== id); item.updatedAt = now(); await dbPutItem(item); }
+      for (const rec of state.viewer.pdfPages.values()) renderPdfPageAnnotations(rec);
+      hideModal(); openPdfAnnotationsPanel();
+    }));
+  }
+
+  async function createPdfFromCanvasList(canvases, name) {
+    if (!canvases.length) throw new Error('No pages to export');
+    const enc = new TextEncoder();
+    const chunks = [];
+    let offset = 0;
+    const offsets = [0];
+    const push = (value) => {
+      const bytes = typeof value === 'string' ? enc.encode(value) : value;
+      chunks.push(bytes);
+      offset += bytes.length;
+    };
+    const writeObj = (num, body) => { offsets[num] = offset; push(body); };
+    const imageObjs = [];
+    for (let i = 0; i < canvases.length; i++) {
+      const dataUrl = canvases[i].toDataURL('image/jpeg', 0.9);
+      const base64 = dataUrl.split(',')[1] || '';
+      const raw = atob(base64);
+      const bytes = new Uint8Array(raw.length);
+      for (let j = 0; j < raw.length; j++) bytes[j] = raw.charCodeAt(j);
+      const w = canvases[i].width; const h = canvases[i].height;
+      const objNum = 5 + i * 3; // image, content, page - keeps object numbers unique
+      imageObjs.push({ objNum, w, h, bytes, contentNum: objNum + 1, pageNum: objNum + 2 });
+    }
+    push('%PDF-1.4\n');
+    writeObj(1, '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+    writeObj(2, `2 0 obj\n<< /Type /Pages /Kids [${imageObjs.map(o => `${o.pageNum} 0 R`).join(' ')}] /Count ${imageObjs.length} >>\nendobj\n`);
+    writeObj(3, '3 0 obj\n<< /Font << /F1 4 0 R >> >>\nendobj\n');
+    writeObj(4, '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n');
+    for (const o of imageObjs) {
+      writeObj(o.objNum, `${o.objNum} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${o.w} /Height ${o.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${o.bytes.length} >>\nstream\n`);
+      push(o.bytes);
+      push('\nendstream\nendobj\n');
+      const content = `q ${o.w} 0 0 ${o.h} 0 0 cm /Im${o.objNum} Do Q`;
+      writeObj(o.contentNum, `${o.contentNum} 0 obj\n<< /Length ${content.length} >>\nstream\n${content}\nendstream\nendobj\n`);
+    }
+    for (const o of imageObjs) {
+      const page = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${o.w} ${o.h}] /Resources << /XObject << /Im${o.objNum} ${o.objNum} 0 R >> /Font << /F1 4 0 R >> >> /Contents ${o.contentNum} 0 R >>`;
+      writeObj(o.pageNum, `${o.pageNum} 0 obj\n${page}\nendobj\n`);
+    }
+    const xrefOffset = offset;
+    const maxObj = imageObjs.length ? imageObjs[imageObjs.length - 1].pageNum : 4;
+    let xref = `xref\n0 ${maxObj + 1}\n0000000000 65535 f \n`;
+    for (let i = 1; i <= maxObj; i++) xref += String(offsets[i] || 0).padStart(10, '0') + ' 00000 n \n';
+    push(xref);
+    push(`trailer\n<< /Size ${maxObj + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`);
+    return new Blob(chunks, { type: 'application/pdf' });
+  }
+  async function renderPdfPagesToCanvases(doc, pages) {
+    const out = [];
+    for (const p of pages) {
+      const page = await doc.getPage(p);
+      const viewport = page.getViewport({ scale: 1.6 });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.floor(viewport.width);
+      canvas.height = Math.floor(viewport.height);
+      const ctx = canvas.getContext('2d', { alpha: false });
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, viewport }).promise;
+      try { page.cleanup(); } catch {}
+      out.push(canvas);
+      await new Promise(r => setTimeout(r, 0));
+    }
+    return out;
+  }
+  function savePdfBlobAsItem(blob, name) {
+    const item = getItem(state.viewer.itemId);
+    if (!item) return;
+    const id = uid(); const blobId = 'blob_' + id;
+    return dbPutBlob(blobId, blob, { mime: 'application/pdf', size: blob.size }, isHiddenItem(item)).then(async () => {
+      const copy = { ...item, id, blobId, name: uniqueName(item.parentId, name, 'file', id), mime: 'application/pdf', size: blob.size, createdAt: now(), updatedAt: now(), openedAt: null, trashed: false, deletedAt: null, originalParentId: null };
+      await dbPutItem(copy);
+      state.itemsById.set(id, copy);
+      logActivity('pdf-edit', id, name);
+      render();
+      openViewer(id);
+      toast(`Saved ${copy.name}`);
+    });
+  }
+  function promptPdfReorder() {
+    const total = state.viewer.pdfPageCount || 0;
+    if (!total) return;
+    let order = Array.from({ length: total }, (_, i) => i + 1);
+    showModal({
+      title: 'Reorder Pages',
+      bodyHtml: `<p class="modal-message">Use the arrows to reorder, then save a new PDF.</p><div id="reorderList" class="history-list">${order.map((p, i) => `<div class="history-row" data-page="${p}"><div class="history-main"><strong>Page ${p}</strong></div><div class="history-actions"><button class="pill-btn" data-move="up" data-i="${i}">↑</button><button class="pill-btn" data-move="down" data-i="${i}">↓</button></div></div>`).join('')}</div>`,
+      actions: [
+        { label: 'Cancel', onClick: () => true },
+        { label: 'Save New PDF', primary: true, onClick: async () => {
+          const canvases = await renderPdfPagesToCanvases(state.viewer.pdfDoc, order);
+          const blob = await createPdfFromCanvasList(canvases, 'reordered.pdf');
+          await savePdfBlobAsItem(blob, getBaseName(getItem(state.viewer.itemId).name) + '_reordered.pdf');
+          return true;
+        }}
+      ]
+    });
+    const sync = () => {
+      modalBody.querySelectorAll('[data-page]').forEach(row => {
+        const i = Number(row.dataset.i ?? Array.from(row.parentNode.children).indexOf(row));
+        row.querySelector('[data-move="up"]').disabled = i === 0;
+        row.querySelector('[data-move="down"]').disabled = i === order.length - 1;
+      });
+    };
+    modalBody.querySelectorAll('[data-move]').forEach(btn => btn.addEventListener('click', () => {
+      const row = btn.closest('[data-page]');
+      const i = Array.from(row.parentNode.children).indexOf(row);
+      const j = btn.dataset.move === 'up' ? i - 1 : i + 1;
+      if (j < 0 || j >= order.length) return;
+      const rows = Array.from(modalBody.querySelectorAll('[data-page]'));
+      [order[i], order[j]] = [order[j], order[i]];
+      [rows[i], rows[j]] = [rows[j], rows[i]];
+      rows[j].parentNode.insertBefore(rows[j], rows[i]);
+      sync();
+    }));
+    sync();
+  }
+  function promptPdfSplit() {
+    const total = state.viewer.pdfPageCount || 0;
+    if (!total) return;
+    showModal({
+      title: 'Split PDF',
+      bodyHtml: `<p class="modal-message">Save a new PDF containing a page range.</p><label class="sidebar-field"><span>From page</span><input id="splitFrom" class="text-input" type="number" min="1" max="${total}" value="1" /></label><label class="sidebar-field"><span>To page</span><input id="splitTo" class="text-input" type="number" min="1" max="${total}" value="${total}" /></label>`,
+      actions: [
+        { label: 'Cancel', onClick: () => true },
+        { label: 'Save Split', primary: true, onClick: async () => {
+          const from = clamp(Number(document.getElementById('splitFrom').value) || 1, 1, total);
+          const to = clamp(Number(document.getElementById('splitTo').value) || total, from, total);
+          const pages = Array.from({ length: to - from + 1 }, (_, i) => from + i);
+          const canvases = await renderPdfPagesToCanvases(state.viewer.pdfDoc, pages);
+          const blob = await createPdfFromCanvasList(canvases, 'split.pdf');
+          await savePdfBlobAsItem(blob, getBaseName(getItem(state.viewer.itemId).name) + `_pages_${from}-${to}.pdf`);
+          return true;
+        }}
+      ]
+    });
+  }
+  async function promptPdfMerge() {
+    const current = getItem(state.viewer.itemId);
+    const candidates = allItems().filter(i => i.kind === 'file' && isPdfLike(i) && i.id !== current.id && !i.trashed);
+    if (!candidates.length) { toast('Import another PDF first to merge'); return; }
+    showModal({
+      title: 'Merge PDFs',
+      bodyHtml: `<p class="modal-message">Select a PDF to append after the current document. Pages are rasterized locally.</p><label class="field-label" for="mergeTarget">PDF to append</label><select id="mergeTarget" class="text-input">${candidates.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('')}</select>`,
+      actions: [
+        { label: 'Cancel', onClick: () => true },
+        { label: 'Merge', primary: true, onClick: async () => {
+          const id = document.getElementById('mergeTarget').value;
+          const blob = await dbGetBlob(getItem(id).blobId);
+          const data = new Uint8Array(await blob.arrayBuffer());
+          const task = pdfjsLib.getDocument({ data, useWorkerFetch: false, isEvalSupported: false });
+          const doc = await task.promise;
+          const pages = [];
+          for (let p = 1; p <= state.viewer.pdfPageCount; p++) pages.push(p);
+          const extra = [];
+          for (let p = 1; p <= doc.numPages; p++) extra.push(p);
+          const canvases = await renderPdfPagesToCanvases(state.viewer.pdfDoc, pages);
+          const canvases2 = await renderPdfPagesToCanvases(doc, extra);
+          try { await doc.destroy(); } catch {}
+          const out = await createPdfFromCanvasList([...canvases, ...canvases2], 'merged.pdf');
+          await savePdfBlobAsItem(out, getBaseName(current.name) + '_merged.pdf');
+          return true;
+        }}
+      ]
+    });
+  }
+
+  // -------------------- Rich editing, validation and image tools --------------------
+  const RICH_EXTS = new Set(['html', 'htm', 'md', 'markdown', 'txt', 'rtf', 'docx', 'odt']);
+  function isRichEditable(item) {
+    return !!item && item.kind === 'file' && (RICH_EXTS.has(getExt(item.name)) || isMarkdownFile(item));
+  }
+  async function loadRichHtml(item) {
+    const blob = await dbGetBlob(item.blobId);
+    if (!blob) return '';
+    const ext = getExt(item.name);
+    if (ext === 'html' || ext === 'htm') return textDecoder.decode(new Uint8Array(await blob.arrayBuffer()));
+    const text = await extractDocumentText(blob, item.name);
+    if (isMarkdownFile(item)) return renderMarkdownToHtml(text);
+    return textToParagraphs(text).map(p => `<p>${escapeHtml(p)}</p>`).join('') || '<p><br></p>';
+  }
+  async function openRichEditor(itemId) {
+    const item = getItem(itemId);
+    if (!item || !isRichEditable(item)) { toast('Rich editing is not available for this file'); return; }
+    let html = '';
+    try { html = await loadRichHtml(item); } catch (err) { handleError(err); return; }
+    showModal({
+      title: `Rich Edit — ${item.name}`,
+      bodyHtml: `
+        <div class="rich-toolbar">
+          <button class="pill-btn rich-tool" data-rich="bold"><b>B</b></button>
+          <button class="pill-btn rich-tool" data-rich="italic"><i>I</i></button>
+          <button class="pill-btn rich-tool" data-rich="underline"><u>U</u></button>
+          <button class="pill-btn rich-tool" data-rich="insertUnorderedList">• List</button>
+          <button class="pill-btn rich-tool" data-rich="insertOrderedList">1. List</button>
+          <button class="pill-btn rich-tool" id="richLinkBtn">Link</button>
+          <button class="pill-btn rich-tool" id="richTableBtn">Table</button>
+          <button class="pill-btn rich-tool" id="richImageBtn">Image</button>
+          <button class="pill-btn rich-tool" data-rich="formatBlock" data-value="h2">Heading</button>
+          <button class="pill-btn rich-tool" id="richCodeBtn">Code</button>
+        </div>
+        <div class="rich-editor" id="richEditor" contenteditable="true" spellcheck="false">${html}</div>
+        <input type="file" id="richImageInput" accept="image/*" hidden />
+      `,
+      actions: [
+        { label: 'Cancel', onClick: () => true },
+        { label: 'Save to Vault', primary: true, onClick: async () => {
+          const inner = document.getElementById('richEditor').innerHTML;
+          const ext = getExt(item.name);
+          let blob;
+          if (ext === 'html' || ext === 'htm') blob = new Blob([inner], { type: 'text/html' });
+          else {
+            const text = htmlToText(inner);
+            const converted = await convertBlobTo(new Blob([text], { type: 'text/plain' }), getBaseName(item.name) + '.txt', ext || 'txt');
+            blob = converted.blob;
+          }
+          await addChangeRecord(item.id, '', htmlToText(inner), 'Rich edit');
+          await updateFileBlob(item.id, blob, item.name);
+          logActivity('rich-edit', item.id, item.name);
+          render();
+          toast('Saved to vault');
+          const fresh = getItem(item.id);
+          if (fresh) await renderViewerContent(fresh, await dbGetBlob(fresh.blobId));
+          return true;
+        }}
+      ]
+    });
+    modalBody.querySelectorAll('[data-rich]').forEach(btn => btn.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      document.execCommand(btn.dataset.rich, false, btn.dataset.value || null);
+      document.getElementById('richEditor').focus();
+    }));
+    document.getElementById('richLinkBtn').addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      const url = window.prompt('Link URL');
+      if (url) document.execCommand('createLink', false, url);
+    });
+    document.getElementById('richTableBtn').addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      const html = '<table><tbody><tr><td>Cell</td><td>Cell</td></tr><tr><td>Cell</td><td>Cell</td></tr></tbody></table><p><br></p>';
+      document.execCommand('insertHTML', false, html);
+    });
+    document.getElementById('richCodeBtn').addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      document.execCommand('insertHTML', false, '<pre><code>code here</code></pre><p><br></p>');
+    });
+    const imageInput = document.getElementById('richImageInput');
+    document.getElementById('richImageBtn').addEventListener('mousedown', (e) => { e.preventDefault(); imageInput.click(); });
+    imageInput.addEventListener('change', async () => {
+      const file = imageInput.files?.[0];
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      document.execCommand('insertHTML', false, `<img src="${url}" alt="embedded image" /><p><br></p>`);
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    });
+  }
+
+  function validateTextDocument(itemId) {
+    const item = getItem(itemId);
+    if (!item) return;
+    const target = viewerBody.querySelector('#docTextEditor') || viewerBody.querySelector('#docTextView');
+    const text = target ? (target.value ?? target.textContent ?? '') : '';
+    const ext = getExt(item.name);
+    const errors = [];
+    if (ext === 'json') {
+      try { JSON.parse(text); } catch (err) { errors.push(String(err.message || err)); }
+    } else if (ext === 'xml') {
+      const stack = [];
+      const re = /<\/?([\w:.-]+)(?:\s[^>]*)?\/?>/g;
+      let m;
+      while ((m = re.exec(text))) {
+        const tag = m[0];
+        if (tag.startsWith('</')) {
+          const last = stack.pop();
+          if (last !== m[1]) errors.push(`Closing tag </${m[1]}> does not match <${last || 'nothing'}>`);
+        } else if (!tag.endsWith('/>')) stack.push(m[1]);
+      }
+      if (stack.length) errors.push(`Unclosed tags: ${stack.join(', ')}`);
+    } else if (ext === 'csv') {
+      const rows = parseCsv(text);
+      const width = rows[0]?.length || 0;
+      rows.forEach((r, i) => { if (r.length !== width) errors.push(`Row ${i + 1} has ${r.length} columns; expected ${width}`); });
+    } else if (['js', 'css'].includes(ext)) {
+      let depth = 0;
+      for (const ch of text) {
+        if (ch === '{') depth++;
+        if (ch === '}') depth--;
+        if (depth < 0) { errors.push('Unexpected closing brace'); break; }
+      }
+      if (depth > 0) errors.push(`${depth} unclosed brace(s)`);
+    } else {
+      errors.push('Validation is available for JSON, XML, CSV, JS and CSS files');
+    }
+    showModal({
+      title: 'Validation',
+      bodyHtml: errors.length
+        ? `<p class="modal-message">${escapeHtml(item.name)} has ${errors.length} issue${errors.length === 1 ? '' : 's'}:</p><ul class="validation-list">${errors.slice(0, 50).map(e => `<li>${escapeHtml(e)}</li>`).join('')}</ul>`
+        : '<p class="modal-message">No issues found.</p>',
+      actions: [{ label: 'Close', primary: true, onClick: () => true }]
+    });
+  }
+
+  function highlightCode(text, ext) {
+    let out = escapeHtml(text);
+    if (ext === 'json') {
+      out = out.replace(/(&quot;(?:\\.|[^&])*?&quot;\s*:)/g, '<span class="tok-key">$1</span>')
+        .replace(/:\s*(&quot;(?:\\.|[^&])*?&quot;)/g, ': <span class="tok-str">$1</span>')
+        .replace(/\b(-?\d+(?:\.\d+)?)\b/g, '<span class="tok-num">$1</span>');
+    } else if (ext === 'xml' || ext === 'html') {
+      out = out.replace(/(&lt;!--[\s\S]*?--&gt;)/g, '<span class="tok-com">$1</span>')
+        .replace(/(&lt;\/?)([\w:.-]+)/g, '$1<span class="tok-key">$2</span>')
+        .replace(/(&quot;[^&]*?&quot;)/g, '<span class="tok-str">$1</span>');
+    } else if (['js', 'css'].includes(ext)) {
+      const kw = /\b(const|let|var|function|return|if|else|for|while|class|new|import|export|from|async|await)\b/g;
+      out = out.replace(/(\/\/[^\n]*)/g, '<span class="tok-com">$1</span>')
+        .replace(kw, '<span class="tok-key">$1</span>')
+        .replace(/(&quot;[^&]*?&quot;|'[^']*?')/g, '<span class="tok-str">$1</span>')
+        .replace(/\b(\d+(?:\.\d+)?)\b/g, '<span class="tok-num">$1</span>');
+    }
+    return out;
+  }
+
+  async function openImageTools(itemId) {
+    const item = getItem(itemId);
+    if (!item || !isImageLike(item)) return;
+    const blob = await dbGetBlob(item.blobId);
+    if (!blob) throw new Error('Image data is missing');
+    const bitmap = await createImageBitmap(blob);
+    showModal({
+      title: 'Edit Image',
+      bodyHtml: `
+        <canvas id="imageEditCanvas" class="image-editor-canvas"></canvas>
+        <div class="image-editor-tools">
+          <button class="pill-btn" id="imgRotateLeft">↺ Rotate Left</button>
+          <button class="pill-btn" id="imgRotateRight">↻ Rotate Right</button>
+          <button class="pill-btn" id="imgFlipH">Flip H</button>
+          <label class="image-editor-field">W <input id="imgResizeW" type="number" min="1" value="${bitmap.width}" /></label>
+          <label class="image-editor-field">H <input id="imgResizeH" type="number" min="1" value="${bitmap.height}" /></label>
+          <button class="pill-btn" id="imgResizeBtn">Resize</button>
+        </div>
+        <div class="image-editor-tools">
+          <label class="image-editor-field">Crop X <input id="imgCropX" type="number" value="0" /></label>
+          <label class="image-editor-field">Y <input id="imgCropY" type="number" value="0" /></label>
+          <label class="image-editor-field">W <input id="imgCropW" type="number" value="${bitmap.width}" /></label>
+          <label class="image-editor-field">H <input id="imgCropH" type="number" value="${bitmap.height}" /></label>
+          <button class="pill-btn" id="imgCropBtn">Crop</button>
+          <button class="pill-btn" id="imgResetBtn">Reset</button>
+        </div>
+        <div class="image-editor-tools">
+          <label class="image-editor-field">Annotation <input id="imgAnnotationText" type="text" placeholder="Text" /></label>
+          <label class="image-editor-field"><input id="imgAnnotateMode" type="checkbox" /> Draw mode</label>
+          <label class="image-editor-field">Color <input id="imgDrawColor" type="color" value="#ff453a" /></label>
+        </div>
+      `,
+      actions: [
+        { label: 'Cancel', onClick: () => { bitmap.close && bitmap.close(); return true; } },
+        { label: 'Save as New Image', primary: true, onClick: async () => {
+          const canvas = document.getElementById('imageEditCanvas');
+          const out = await new Promise(res => canvas.toBlob(res, item.mime || 'image/png', 0.92));
+          if (!out) throw new Error('Could not save image');
+          const id = uid(); const blobId = 'blob_' + id;
+          await dbPutBlob(blobId, out, { mime: out.type, size: out.size }, isHiddenItem(item));
+          const name = uniqueName(item.parentId, getBaseName(item.name) + '_edited.' + (out.type.includes('png') ? 'png' : 'jpg'), 'file', id);
+          const copy = { ...item, id, blobId, name, mime: out.type, size: out.size, createdAt: now(), updatedAt: now(), openedAt: null, trashed: false, deletedAt: null, originalParentId: null };
+          await dbPutItem(copy);
+          state.itemsById.set(id, copy);
+          logActivity('image-edit', id, name);
+          bitmap.close && bitmap.close();
+          render(); openViewer(id); toast(`Saved ${name}`);
+          return true;
+        }}
+      ]
+    });
+    const canvas = document.getElementById('imageEditCanvas');
+    const ctx = canvas.getContext('2d');
+    const draw = (source, w, h) => {
+      canvas.width = w; canvas.height = h;
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(source, 0, 0, w, h);
+    };
+    draw(bitmap, bitmap.width, bitmap.height);
+    const rotate = (deg) => {
+      const tmp = document.createElement('canvas');
+      tmp.width = canvas.height; tmp.height = canvas.width;
+      const tctx = tmp.getContext('2d');
+      tctx.translate(tmp.width / 2, tmp.height / 2);
+      tctx.rotate(deg * Math.PI / 180);
+      tctx.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
+      draw(tmp, tmp.width, tmp.height);
+      document.getElementById('imgResizeW').value = tmp.width;
+      document.getElementById('imgResizeH').value = tmp.height;
+    };
+    document.getElementById('imgRotateLeft').addEventListener('click', () => rotate(-90));
+    document.getElementById('imgRotateRight').addEventListener('click', () => rotate(90));
+    document.getElementById('imgFlipH').addEventListener('click', () => {
+      const tmp = document.createElement('canvas'); tmp.width = canvas.width; tmp.height = canvas.height;
+      const tctx = tmp.getContext('2d');
+      tctx.translate(tmp.width, 0); tctx.scale(-1, 1); tctx.drawImage(canvas, 0, 0);
+      draw(tmp, tmp.width, tmp.height);
+    });
+    document.getElementById('imgResizeBtn').addEventListener('click', () => {
+      const w = clamp(Number(document.getElementById('imgResizeW').value) || canvas.width, 1, 8000);
+      const h = clamp(Number(document.getElementById('imgResizeH').value) || canvas.height, 1, 8000);
+      const tmp = document.createElement('canvas');
+      tmp.width = w; tmp.height = h;
+      tmp.getContext('2d').drawImage(canvas, 0, 0, w, h);
+      draw(tmp, w, h);
+    });
+    document.getElementById('imgCropBtn').addEventListener('click', () => {
+      const x = Number(document.getElementById('imgCropX').value) || 0;
+      const y = Number(document.getElementById('imgCropY').value) || 0;
+      const w = clamp(Number(document.getElementById('imgCropW').value) || canvas.width, 1, canvas.width - x);
+      const h = clamp(Number(document.getElementById('imgCropH').value) || canvas.height, 1, canvas.height - y);
+      const tmp = document.createElement('canvas'); tmp.width = w; tmp.height = h;
+      tmp.getContext('2d').drawImage(canvas, x, y, w, h, 0, 0, w, h);
+      draw(tmp, w, h);
+      document.getElementById('imgResizeW').value = w; document.getElementById('imgResizeH').value = h;
+    });
+    document.getElementById('imgResetBtn').addEventListener('click', () => draw(bitmap, bitmap.width, bitmap.height));
+    let drawing = false;
+    canvas.addEventListener('pointerdown', (e) => {
+      const mode = document.getElementById('imgAnnotateMode').checked;
+      const rect = canvas.getBoundingClientRect();
+      const x = (e.clientX - rect.left) * canvas.width / rect.width;
+      const y = (e.clientY - rect.top) * canvas.height / rect.height;
+      ctx.strokeStyle = document.getElementById('imgDrawColor').value;
+      ctx.fillStyle = ctx.strokeStyle;
+      ctx.lineWidth = Math.max(2, canvas.width / 250);
+      if (!mode) {
+        const text = document.getElementById('imgAnnotationText').value || 'Note';
+        ctx.font = `${Math.max(14, canvas.width / 30)}px sans-serif`;
+        ctx.fillText(text, x, y);
+        return;
+      }
+      drawing = true; ctx.beginPath(); ctx.moveTo(x, y);
+      canvas.setPointerCapture(e.pointerId);
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!drawing) return;
+      const rect = canvas.getBoundingClientRect();
+      ctx.lineTo((e.clientX - rect.left) * canvas.width / rect.width, (e.clientY - rect.top) * canvas.height / rect.height);
+      ctx.stroke();
+    });
+    canvas.addEventListener('pointerup', () => { drawing = false; });
   }
 
   async function renderPdfPageToCanvas(doc, pageNum, maxDim = 2400) {
@@ -4477,6 +6254,47 @@
       if (isCompactLayout()) closeSidebar();
     });
 
+    if (sidebarNewFileBtn) sidebarNewFileBtn.addEventListener('click', () => {
+      if (!canCreateFolderHere()) { toast('Open a folder location to create a file'); return; }
+      promptNewDocument();
+      if (isCompactLayout()) closeSidebar();
+    });
+
+    if (sidebarMoveBtn) sidebarMoveBtn.addEventListener('click', () => {
+      const ids = selectedItemIds();
+      if (!ids.length) { toast('Select items first, or open a folder with one item'); return; }
+      bulkMoveItems(ids);
+      if (isCompactLayout()) closeSidebar();
+    });
+
+    if (sidebarFavoriteBtn) sidebarFavoriteBtn.addEventListener('click', () => {
+      bulkFavoriteItems(selectedItemIds()).catch(handleError);
+      if (isCompactLayout()) closeSidebar();
+    });
+
+    if (sidebarTagBtn) sidebarTagBtn.addEventListener('click', () => {
+      bulkTagItems(selectedItemIds());
+      if (isCompactLayout()) closeSidebar();
+    });
+
+    if (sidebarUndoBtn) sidebarUndoBtn.addEventListener('click', () => undoAppAction().catch(handleError));
+    if (sidebarRedoBtn) sidebarRedoBtn.addEventListener('click', () => redoAppAction().catch(handleError));
+    if (sidebarActivityBtn) sidebarActivityBtn.addEventListener('click', () => { openActivityLog().catch(handleError); if (isCompactLayout()) closeSidebar(); });
+
+    if (sidebarSortDirBtn) sidebarSortDirBtn.addEventListener('click', () => {
+      state.sortDir = state.sortDir === 'desc' ? 'asc' : 'desc';
+      localStorage.setItem('dv_sortDir', state.sortDir);
+      render();
+    });
+
+    if (filterType) filterType.addEventListener('change', () => { state.filters.type = filterType.value; render(); });
+    if (filterDate) filterDate.addEventListener('change', () => { state.filters.date = filterDate.value; render(); });
+    if (filterTag) filterTag.addEventListener('input', () => { state.filters.tag = filterTag.value; render(); });
+    if (filterOwner) filterOwner.addEventListener('change', () => { state.filters.owner = filterOwner.value; render(); });
+    if (filterLocation) filterLocation.addEventListener('change', () => { state.filters.location = filterLocation.value; render(); });
+    if (filterFav) filterFav.addEventListener('change', () => { state.filters.favoritesOnly = !!filterFav.checked; render(); });
+    if (clearFiltersBtn) clearFiltersBtn.addEventListener('click', () => { resetFilters(); syncFilterControls(); render(); });
+
     // View/sort/select
     viewToggleBtn.addEventListener('click', () => {
       state.viewMode = state.viewMode === 'list' ? 'grid' : 'list';
@@ -4527,7 +6345,37 @@
     });
     document.addEventListener('click', (e) => {
       if (pdfModePopover && pdfModePopover.style.display !== 'none' && !e.target.closest('#pdfPageBubbleWrap')) closePdfPopover();
+      if (pdfToolsPopover && pdfToolsPopover.style.display !== 'none' && !e.target.closest('#pdfPageBubbleWrap')) closePdfToolsPopover();
     });
+    if (pdfToolsBubble) pdfToolsBubble.addEventListener('click', (e) => { e.stopPropagation(); togglePdfToolsPopover(); });
+    if (pdfSearchInput) {
+      let timer = null;
+      pdfSearchInput.addEventListener('input', () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => searchPdfText(pdfSearchInput.value.trim()), 250);
+      });
+      pdfSearchInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); goPdfSearchMatch(e.shiftKey ? -1 : 1); }
+        if (e.key === 'Escape') { pdfSearchInput.value = ''; searchPdfText(''); closePdfToolsPopover(); }
+      });
+    }
+    $('pdfSearchPrevBtn')?.addEventListener('click', () => goPdfSearchMatch(-1));
+    $('pdfSearchNextBtn')?.addEventListener('click', () => goPdfSearchMatch(1));
+    $('pdfCopyTextBtn')?.addEventListener('click', async () => {
+      const text = await getPdfTextContent(state.viewer.pdfCurrentPage || 1);
+      if (!text?.text) { toast('No selectable text on this page'); return; }
+      toast(await copyTextToClipboard(text.text) ? 'Page text copied' : 'Copy blocked');
+    });
+    $('pdfHighlightBtn')?.addEventListener('click', () => highlightSelectionInPdf().catch(handleError));
+    $('pdfCommentBtn')?.addEventListener('click', () => addPdfCommentAtPage().catch(handleError));
+    $('pdfFormBtn')?.addEventListener('click', () => loadPdfFormFields().catch(handleError));
+    $('pdfReorderBtn')?.addEventListener('click', () => promptPdfReorder());
+    $('pdfMergeBtn')?.addEventListener('click', () => promptPdfMerge().catch(handleError));
+    $('pdfSplitBtn')?.addEventListener('click', () => promptPdfSplit());
+    $('pdfAnnotationsBtn')?.addEventListener('click', () => openPdfAnnotationsPanel());
+    $('pdfCommentsBtn')?.addEventListener('click', () => openCommentsPanel(state.viewer.itemId));
+    $('pdfHistoryBtn')?.addEventListener('click', () => openVersionHistory(state.viewer.itemId).catch(handleError));
+    $('pdfActivityBtn')?.addEventListener('click', () => openActivityLog(state.viewer.itemId).catch(handleError));
 
     // Full-screen chrome toggle for non-PDF documents (PDF uses its own gesture handler)
     viewerBody.addEventListener('click', (e) => {
@@ -4796,14 +6644,24 @@
       { value: 'size', label: 'Size' },
       { value: 'type', label: 'Kind' },
     ];
-    renderContextMenu(options.map(opt => ({
+    const items = options.map(opt => ({
       label: `${state.sortBy === opt.value ? '✓ ' : ''}${opt.label}`,
       action: () => {
         state.sortBy = opt.value;
         localStorage.setItem('dv_sortBy', state.sortBy);
         render();
       }
-    })), x, y);
+    }));
+    items.push({ sep: true });
+    items.push({
+      label: state.sortDir === 'desc' ? '✓ Descending' : 'Descending',
+      action: () => { state.sortDir = 'desc'; localStorage.setItem('dv_sortDir', state.sortDir); render(); }
+    });
+    items.push({
+      label: state.sortDir !== 'desc' ? '✓ Ascending' : 'Ascending',
+      action: () => { state.sortDir = 'asc'; localStorage.setItem('dv_sortDir', state.sortDir); render(); }
+    });
+    renderContextMenu(items, x, y);
   }
 
   async function handleImportFiles(fileList) {
@@ -4856,6 +6714,8 @@
         rebuildIndex(fresh);
       }
       render();
+      syncHistoryButtons();
+      refreshStorageInfo();
       setVdvStage(null);
       window.__VDV.ready = true;
     } catch (err) {

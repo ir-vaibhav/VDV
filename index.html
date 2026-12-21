@@ -75,7 +75,97 @@
           <span class="nav-label">Settings</span>
         </button>
       </div>
+      <div class="sidebar-section sidebar-section-tools" id="sidebarToolsSection">
+        <div class="sidebar-section-label">Tools</div>
+        <div class="sidebar-breadcrumb" id="sidebarBreadcrumb" title="Current folder path">On My Device</div>
+        <button class="sidebar-action-btn" id="sidebarNewFileBtn" type="button">
+          <span class="nav-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M14 3v5h5M12 12v4M10 14h4"/></svg></span>
+          <span class="nav-label">New Document</span>
+        </button>
+        <button class="sidebar-action-btn" id="sidebarMoveBtn" type="button">
+          <span class="nav-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2h7.5A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5v-9Z"/><path d="m12 11 3 2-3 2M9 13h6"/></svg></span>
+          <span class="nav-label">Move to Folder</span>
+        </button>
+        <button class="sidebar-action-btn" id="sidebarFavoriteBtn" type="button">
+          <span class="nav-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m12 4 2.5 5 5.5.8-4 3.9.9 5.6-4.9-2.6-4.9 2.6.9-5.6-4-3.9 5.5-.8z"/></svg></span>
+          <span class="nav-label">Favorite / Unfavorite</span>
+        </button>
+        <button class="sidebar-action-btn" id="sidebarTagBtn" type="button">
+          <span class="nav-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 13 11 22 2 13V4h9l9 9Z"/><circle cx="7.5" cy="9.5" r="1"/></svg></span>
+          <span class="nav-label">Add Tags</span>
+        </button>
+        <button class="sidebar-action-btn" id="sidebarUndoBtn" type="button">
+          <span class="nav-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 0 12"/></svg></span>
+          <span class="nav-label">Undo</span>
+        </button>
+        <button class="sidebar-action-btn" id="sidebarRedoBtn" type="button">
+          <span class="nav-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m15 7 5 5-5 5M20 12H10a6 6 0 0 0 0 12"/></svg></span>
+          <span class="nav-label">Redo</span>
+        </button>
+        <button class="sidebar-action-btn" id="sidebarActivityBtn" type="button">
+          <span class="nav-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12h4l2-6 4 12 2-6h4"/></svg></span>
+          <span class="nav-label">Activity Log</span>
+        </button>
+        <button class="sidebar-action-btn" id="sidebarSortDirBtn" type="button">
+          <span class="nav-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 4v16M7 4 4 7m3-3 3 3M17 20V4m0 16 3-3m-3 3-3-3"/></svg></span>
+          <span class="nav-label" id="sidebarSortDirLabel">Sort: Ascending</span>
+        </button>
+        <button class="sidebar-action-btn" id="emptyTrashBtn" type="button" style="display:none;">
+          <span class="nav-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M9 7V5h6v2M7 7l1 12h8l1-12"/></svg></span>
+          <span class="nav-label">Empty Trash</span>
+        </button>
+      </div>
+
+      <div class="sidebar-section sidebar-section-filters">
+        <div class="sidebar-section-label">Filters</div>
+        <label class="sidebar-field"><span>Type</span>
+          <select id="filterType" class="sidebar-select">
+            <option value="all">All types</option>
+            <option value="folder">Folders</option>
+            <option value="file">Files</option>
+            <option value="pdf">PDF</option>
+            <option value="image">Images</option>
+            <option value="text">Text</option>
+            <option value="other">Other</option>
+          </select>
+        </label>
+        <label class="sidebar-field"><span>Date</span>
+          <select id="filterDate" class="sidebar-select">
+            <option value="all">Any time</option>
+            <option value="today">Today</option>
+            <option value="7d">Last 7 days</option>
+            <option value="30d">Last 30 days</option>
+            <option value="365d">Last year</option>
+          </select>
+        </label>
+        <label class="sidebar-field"><span>Tag</span>
+          <input id="filterTag" class="sidebar-input" type="text" placeholder="tag name" />
+        </label>
+        <label class="sidebar-field"><span>Owner</span>
+          <select id="filterOwner" class="sidebar-select">
+            <option value="all">Any owner</option>
+            <option value="local">Local only</option>
+          </select>
+        </label>
+        <label class="sidebar-field"><span>Location</span>
+          <select id="filterLocation" class="sidebar-select">
+            <option value="all">Anywhere</option>
+            <option value="current">This folder only</option>
+            <option value="subfolders">This folder + subfolders</option>
+          </select>
+        </label>
+        <label class="sidebar-check"><input id="filterFav" type="checkbox" /> <span>Favorites only</span></label>
+        <button class="sidebar-action-btn" id="clearFiltersBtn" type="button">
+          <span class="nav-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 5l14 14M19 5 5 19"/></svg></span>
+          <span class="nav-label">Clear Filters</span>
+        </button>
+      </div>
+
       <div class="sidebar-section sidebar-section-bottom">
+        <div class="sidebar-storage" id="sidebarStorageInfo">
+          <div class="sidebar-section-label">Storage</div>
+          <div class="sidebar-storage-text" id="sidebarStorageText">Calculating…</div>
+        </div>
         <button class="sidebar-action-btn" id="sidebarNewFolderBtn" type="button">
           <span class="nav-icon">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2h7.5A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5v-9Z"/><path d="M12 11v4M10 13h4"/></svg>
@@ -357,6 +447,31 @@
           <button class="pdf-mode-option" data-pdf-mode="page" type="button" role="menuitemradio" aria-checked="false"><span class="pdf-mode-check"></span><span class="pdf-mode-label">Page-by-Page</span></button>
           <button class="pdf-mode-option" data-pdf-mode="spread" type="button" role="menuitemradio" aria-checked="false"><span class="pdf-mode-check"></span><span class="pdf-mode-label">2 Pages at Once</span></button>
         </div>
+        <div class="pdf-tools-popover" id="pdfToolsPopover" style="display:none;">
+          <div class="pdf-tools-title">PDF Tools</div>
+          <div class="pdf-tools-row">
+            <input id="pdfSearchInput" class="text-input find-input" type="text" placeholder="Search in document" />
+            <button class="pill-btn" id="pdfSearchPrevBtn" title="Previous match">‹</button>
+            <button class="pill-btn" id="pdfSearchNextBtn" title="Next match">›</button>
+          </div>
+          <div class="pdf-tools-meta" id="pdfSearchMeta">Text layer is available for selection and search.</div>
+          <div class="pdf-tools-grid">
+            <button class="pill-btn" id="pdfCopyTextBtn">Copy Page Text</button>
+            <button class="pill-btn" id="pdfHighlightBtn">Highlight Selection</button>
+            <button class="pill-btn" id="pdfCommentBtn">Add Comment</button>
+            <button class="pill-btn" id="pdfFormBtn">Form Fields</button>
+            <button class="pill-btn" id="pdfReorderBtn">Reorder Pages</button>
+            <button class="pill-btn" id="pdfMergeBtn">Merge PDFs</button>
+            <button class="pill-btn" id="pdfSplitBtn">Split PDF</button>
+            <button class="pill-btn" id="pdfAnnotationsBtn">Annotations</button>
+            <button class="pill-btn" id="pdfCommentsBtn">Comments</button>
+            <button class="pill-btn" id="pdfHistoryBtn">Version History</button>
+            <button class="pill-btn" id="pdfActivityBtn">Activity</button>
+          </div>
+        </div>
+        <button class="pdf-page-bubble pdf-tools-bubble" id="pdfToolsBubble" type="button" aria-label="PDF tools" aria-expanded="false">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
         <button class="pdf-page-bubble" id="pdfPageBubble" type="button" aria-label="Page and view mode" aria-expanded="false">
           <span id="pdfPageBubbleText">1 of 1</span>
         </button>
